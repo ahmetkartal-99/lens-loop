@@ -262,12 +262,23 @@
     margin: 0 0 14px;
     border-bottom: 3px solid var(--accent);
   }
-  /* the live role play: the other party's line, large, read at a glance */
+  /* the live role play: the role's line, large, to be read out — the words already read fade, the next one is
+     underlined; the card's briefing stays below it in small print */
   .convo-who { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
   .convo-you { color: var(--muted); font-size: 15px; line-height: 1.3; margin-bottom: 10px; }
   .convo-line { font-size: 30px; font-weight: 700; line-height: 1.22; letter-spacing: -.005em; overflow-wrap: anywhere; }
   .convo-line.stale { opacity: .55; }
+  .convo-line .w { transition: opacity .12s; }
+  .convo-line .w.read { opacity: .38; }
+  .convo-line .w.cur { box-shadow: inset 0 -3px 0 var(--accent); }
+  .convo-note { margin-top: 10px; font-family: var(--mono); font-size: 11px; line-height: 1.35; letter-spacing: .03em; color: var(--accent); }
+  .convo-note.quiet { color: var(--muted); }
   .convo-end { margin-top: 12px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .convo-brief { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.4; color: var(--muted); }
+  .convo-brief .big-answer { font-size: 15px !important; line-height: 1.25; font-weight: 700; letter-spacing: 0; color: var(--text); padding: 0; margin: 0 0 6px; border-bottom: 0; }
+  .convo-brief p { margin: 0 0 .45em; }
+  .convo-brief ul { margin: 0 0 .45em; padding-left: 1.2em; }
+  .convo-brief strong { color: var(--text); font-weight: 600; }
   /* a verdict: the option letter (or Yes/No, or the value) huge in the accent colour, the option text large beside it */
   .big-answer.verdict { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 18px; }
   .verdict-key { font-size: 104px; line-height: .95; font-weight: 900; color: var(--accent); letter-spacing: -.02em; }
@@ -377,6 +388,11 @@
   .field textarea { min-height: 120px; resize: vertical; line-height: 1.45; }
   .field .hint { font-size: 12px; color: var(--muted); line-height: 1.4; }
   .field .hint b { color: var(--text); font-weight: 600; }
+  /* the Tasks box is dark in both themes: its text keeps a light palette (bold words were dark on dark in the light theme) */
+  .field.tasks-box { background: #1a1f2a; border-radius: 10px; padding: 12px 14px; margin: 4px 0 8px; color: #ECE7DE; }
+  .field.tasks-box .hint { color: #A5AEB8; }
+  .field.tasks-box .hint b { color: #F4F0E8; }
+  .field.tasks-box label { color: #C9D0D9; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .check { display: flex; align-items: center; gap: 10px; font-size: 14px; margin-bottom: 12px; }
   .field label.check { font-family: inherit; font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text); margin-bottom: 0; }
@@ -605,12 +621,12 @@
     </div>
     <label class="check"><input type="checkbox" id="answersOnly"> <b>Answers only</b> (the Answers button): a question, problem or multiple-choice item in view gets its answer and a line or two of reasoning, nothing else — a desk, a page of notes, a role card, a blurred frame are left alone and the answer on screen stays. Off, the frame is described, documents are read page by page, role cards and writing tasks are done.</label>
 
-    <div class="field" style="background:#1a1f2a;border-radius:10px;padding:12px 14px;margin:4px 0 8px">
+    <div class="field tasks-box">
       <label style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
         <input type="checkbox" id="roleAuto" style="width:18px;height:18px">
         <span style="font-size:15px;font-weight:600">Tasks — do the task, keep the text</span>
       </label>
-      <div class="hint" style="margin-bottom:8px">Automatic. A speaking role-play card (a SETTING, a role such as DOCTOR or PATIENT, a TASK list): Claude shows a briefing — setting, your role, background, the task points. Say <b>"I'm ready"</b> and Claude becomes the role on the card for a live conversation: it stays in character, asks for information, raises worries from the card, and closes at about the length set below. Say "Lens, next" to end it early. A writing task (a letter, referral or report from case notes, over several pages): the case-notes pages are collected as you show them, and the page with the writing instructions brings the finished piece. The text on screen stays until a different task appears.</div>
+      <div class="hint" style="margin-bottom:8px">Automatic. A speaking role-play card (a SETTING, a role such as DOCTOR or PATIENT, a TASK list): Claude shows a briefing — setting, who the role talks to, background, the task points — and the role play <b>starts by itself</b>, nothing to say or tap: the role's lines come up one at a time, large. <b>A line you read out stays until you have read it to the end</b> — the highlight follows your voice, and what you read is never taken for the other side's words. What the other side says brings the next line; when nobody answers, the next line follows by itself. <b>A different card or task in view</b> — the patient's card after the doctor's, a question — <b>switches by itself</b>, also in the middle of a role play. It closes at about the length set below; "Lens, next" ends it early and "I'm ready" starts another go at the same card. A writing task (a letter, referral or report from case notes, over several pages): the case-notes pages are collected as you show them, and the page with the writing instructions brings the finished piece. The text on screen stays until a different task appears.</div>
       <div class="row" style="grid-template-columns:1.4fr 1fr 1fr">
         <div class="field">
           <label for="convoEffort" style="font-size:13px">Role play — thinking</label>
@@ -627,11 +643,11 @@
           <input id="convoMinutes" type="number" min="1" max="20" step="1" inputmode="numeric">
         </div>
         <div class="field">
-          <label for="convoPause" style="font-size:13px">Your turn ends after (s)</label>
+          <label for="convoPause" style="font-size:13px">A turn ends after (s)</label>
           <input id="convoPause" type="number" min="0.3" max="5" step="0.1" inputmode="decimal">
         </div>
       </div>
-      <div class="hint" style="margin-bottom:8px">Each sentence you say goes out the moment it is transcribed, so the model is already thinking while the pause runs; a further sentence inside the pause folds into the same turn. A reply still cannot arrive before the model has produced it: at <b>low</b> the first words land about a second after you stop talking; at <b>max</b> the model deliberates for ten to forty seconds first. The briefing runs at this effort too, so it is on screen within seconds; answers to anything else use the effort set at the top of the script.</div>
+      <div class="hint" style="margin-bottom:8px">Each sentence heard from the other side goes out the moment it is transcribed, so the model is already thinking while the pause runs; a further sentence inside the pause folds into the same turn. A reply still cannot arrive before the model has produced it: at <b>low</b> the first words land about a second after they stop talking; at <b>max</b> the model deliberates for ten to forty seconds first. A reply that arrives while you are still reading a line out waits until you have finished it. The briefing runs at this effort too, so it is on screen within seconds; answers to anything else use the effort set at the top of the script.</div>
       <label for="sceneCharacter" style="font-size:13px">Voice notes (optional — the role comes from the card)</label>
       <textarea id="sceneCharacter" placeholder="e.g. Calm GP in her 40s. Warm but direct, plain language, Australian accent.&#10;Leave blank and the card's own heading picks the role automatically." style="min-height:72px"></textarea>
     </div>
@@ -826,16 +842,17 @@
     '(1) A SPEAKING ROLE-PLAY CARD — a card or page that gives a SETTING, names a role for the reader to play in a conversation (DOCTOR, PATIENT, CARER, NURSE, CANDIDATE…) and lists a TASK or tasks for that role: do not describe it, summarise it or read it back. ' +
     'It opens a live spoken practice in which YOU will play the role named on the card and the user plays the other party (the doctor or nurse for a patient\'s, relative\'s or carer\'s card; the patient or relative for a doctor\'s or nurse\'s card). Write the BRIEFING the user reads first: ' +
     'the first line is "ANSWER: " plus a short title of the scene, the second line is exactly "ROLE: " plus the role named on the card (the one you will play), then a blank line, then short markdown with exactly these bold labels — ' +
-    '**Setting:** one line; **Your role:** the part the user plays, one line; **Background:** two or three sentences on the patient or situation as the card gives it; **Tasks:** four or five bullets, the card\'s task points for your role, in its order — ' +
-    'and the closing line *Say "I\'m ready" to begin — I will be the <role>.* Never start the conversation in the briefing. Use the current photo only for this; earlier frames do not apply to a role-play card. ' +
+    '**Setting:** one line; **Talking to:** the other party in the conversation, one line; **Background:** two or three sentences on the patient or situation as the card gives it; **Tasks:** four or five bullets, the card\'s task points for your role, in its order — ' +
+    'and the closing line *The role play starts by itself — the <role>\'s lines follow, one at a time.* Never start the conversation in the briefing. Use the current photo only for this; earlier frames do not apply to a role-play card. ' +
     '(2) A WRITING TASK — instructions to write a letter, referral, discharge summary, email or report ("Writing Task", "write a letter of referral to Dr …"), usually from case notes (PATIENT DETAILS, history, O/E, pathology, dated entries) on the pages before — this is NOT a role-play: ' +
     'write the finished piece itself, in the format and length asked for (date, address and salutation, a body that expands the relevant notes into complete sentences, a sign-off), drawing every fact from the case notes among the frames. ' +
     'First line "ANSWER: " plus a short title, second line exactly "TASK: " plus a few words naming the task (for example "TASK: referral letter — Mrs Sharma to Dr Smith"), then a blank line, then the piece. ' +
     'If the task is in view but its case notes are not yet, still write it as far as the notes allow and end with one line naming what is still missing; when the notes arrive the piece is written again in full.';
   // ----- Role-play cards: the briefing, then a live conversation -----
-  // A speaking role card (OET-style) is turned into a BRIEFING for the user to read — setting, the part the user
-  // plays, background, the card's task points — and, once the user says "I'm ready", a live conversation in which
-  // the model plays the role on the card (convoRules below) and the user plays the other party.
+  // A speaking role card (OET-style) is turned into a BRIEFING — setting, who the role talks to, background, the
+  // card's task points — and the role play then STARTS BY ITSELF: a live conversation in which the model writes
+  // the lines of the role on the card (convoRules below), one at a time, to be read out from the screen, and what
+  // the microphone hears from the other party is the other side of it.
   const SCENE_SYSTEM_RULES =
     'You are preparing a spoken role-play practice (like the OET speaking test) from a role card the user\'s camera is showing. ' +
     'The card names a role (DOCTOR, NURSE, PATIENT, CARER, RELATIVE, PARENT, PHARMACIST…), a setting and a list of tasks for that role. ' +
@@ -847,17 +864,17 @@
     'Second line: exactly "ROLE: " followed by the role named on the card — the one you will play (for example "ROLE: Patient", "ROLE: Carer"). ' +
     'Then a blank line, then short markdown with exactly these bold labels:\n' +
     '**Setting:** one line.\n' +
-    '**Your role:** the part the user plays, one line (for example "the doctor — a GP at this clinic").\n' +
+    '**Talking to:** the other party in the conversation, one line (for example "the doctor — a GP at this clinic").\n' +
     '**Background:** two or three sentences on the patient or situation, as the card gives it.\n' +
     '**Tasks:** four or five bullets — the card\'s task points for the role you play, each one short line, in the card\'s order.\n' +
-    'Finish with the line: *Say "I\'m ready" to begin — I will be the <role>.*\n' +
+    'Finish with the line: *The role play starts by itself — the <role>\'s lines follow, one at a time.*\n' +
     'Never describe the photo, never add tasks the card does not have, never start the conversation here, never read the card back word for word.\n\n' +
     'If what the photo actually shows is NOT a speaking role-play card but a WRITING task (instructions to write a letter, referral, email or report, ' +
     'or case notes for one), do not role-play it: write the finished piece as asked, and make the second line "TASK: " plus a few words naming it instead of "ROLE: ".\n\n' +
     'When the photo shows nothing worth briefing — an empty desk, a wall, a blur — the first line is "ANSWER: nothing to read" ' +
     'and the explanation is one short line, so what was on screen before can stay.';
   const SCENE_PROMPT =
-    'This photo is a role card from a speaking role-play. Write the briefing as the rules say: title, ROLE line, then Setting, Your role, ' +
+    'This photo is a role card from a speaking role-play. Write the briefing as the rules say: title, ROLE line, then Setting, Talking to, ' +
     'Background, Tasks, and the closing line. Do not start the conversation. Only if the frame holds no card at all, say in one short line what is in it.';
   // The rules for one conversation turn: the model is the card's role, the user the other party. Static, so the
   // block is cached across the turns; the clock rides on the latest user message instead (convoMessages).
@@ -865,6 +882,10 @@
     const notes = S.sceneCharacter ? '\n\nVOICE NOTES for your character: ' + S.sceneCharacter : '';
     return 'You are playing the ' + c.role + ' in a spoken role-play practice (like the OET speaking test). The user plays ' + c.counterpart + '. ' +
       'The role card (its photo opened this conversation; its briefing is below) is your script: its background is your situation and its tasks are what you bring up.\n\n' +
+      'HOW IT RUNS. Each reply of yours is put on a phone screen as the ' + c.role + '\'s next line and is usually READ ALOUD from there, so write it to be said: whole, natural sentences. ' +
+      'What reaches you as the user\'s turn is what the microphone heard from the other party. A note in square brackets is the app speaking, never words anyone said: ' +
+      '"[The role play begins …]" asks for your opening line; "[No reply was heard …]" means nobody answered your last line — carry on yourself with the next thing the ' + c.role + ' would say or ask ' +
+      '(the next point of the card\'s tasks, or more of your story), without repeating the last line and without remarking on the silence.\n\n' +
       'RULES. Stay in character the whole time: speak only as the ' + c.role + ', in the first person, in natural spoken English — contractions, hesitations, short sentences. ' +
       'Reply to what the user just said, as a real person would in conversation: one to three sentences a turn, a little more only when telling your story — never a speech, never a list. ' +
       'Ask for more information when a real ' + c.role + ' would (what the doctor means, what happens next, whether it is serious, what they should do at home). ' +
@@ -901,7 +922,7 @@
   // Shown at the foot of the settings sheet; bumped with every change so a phone can tell which build it runs
   // (GitHub Pages tells browsers to keep a copy for ten minutes, and a Home Screen app relaunched inside that
   // window still shows the old one — see freshBuild below, which catches that).
-  const BUILD = '2026-11-10 21:40';
+  const BUILD = '2026-12-26 04:05';
   // How much storyline transcript goes into one request (characters; about 4 per token). Everything beyond
   // this is still known by title, summary and key terms, and the matching full transcripts are chosen per question.
   const STORY_BUDGET_CHARS = 480000;
@@ -951,11 +972,12 @@
     saveAudio: true,
     driveHelper: '',   // web-app URL of drive-helper.gs typed in settings; empty = the DRIVE_HELPER_URL above
     quietSec: 25,   // seconds without speech before new camera text may be generated or shown
-    roleAuto: true,     // a role-play card in view (SETTING / role / TASK) brings a briefing and, on "I'm ready", a live role play
+    roleAuto: true,     // a role-play card in view (SETTING / role / TASK) brings a briefing and its live role play, which starts by itself
     answersOnly: false, // the Answers button: questions get their answer, nothing else is described or done (role cards, writing tasks and descriptions wait for the mode to be off)
     convoEffort: 'low', // thinking effort for a role card's briefing and the role play's turns: low = the first words about a second after you stop talking
     convoMinutes: 5,    // the role play is steered to a close at about this length
-    convoPause: 0.6,    // seconds after your last words (as transcribed) before they go out; ElevenLabs itself commits after 0.8 s of silence
+    convoPause: 0.6,    // seconds after the other party's last words (as transcribed) before their turn is closed; ElevenLabs itself commits after 0.8 s of silence
+    convoReader: null,  // learned, not set by hand: the role play's lines are read out here (true) or read silently and answered (false) — see convoKnown
     sceneCharacter: '', // who the character is, how they talk — fed into the system prompt in Scene mode
   };
   const STORE = 'lensloop.settings';
@@ -2552,7 +2574,7 @@
   function cacheStore(sig, text, scene, docSig) { if (!sig || !text) return; const existing = cacheFind(sig, scene, docSig); if (existing) { existing.text = text; return; } snapCache.push({ sig: new Uint8Array(sig), docSig: docSig ? new Uint8Array(docSig) : null, text, readPos: 0, scene: !!scene, answersOnly: !!S.answersOnly }); if (snapCache.length > 20) snapCache.shift(); }
 
   function snap(source) {
-    if (convoActive() && source !== 'button') { skippedSince = frameNo; return; }   // a role play is running: the camera waits
+    // (a role play running does not stop the camera: a different card or task in view ends it and brings its own — decideRole)
     if (source !== 'button' && answerHeld()) return;   // the answer on screen is kept for its moment: nothing replaces it yet (the hold's end is the next tick)
     // (while you speak the capture still happens — a tab, a page of notes is collected — only a new answer waits for
     // the quiet spell: see decideRole)
@@ -2632,7 +2654,12 @@
     // memory first: a picture seen before gets the text it got then, with no request — from the same kind of answer.
     // Not for a writing task's piece (frame.fresh): it is written from the pages in hand now, never replayed.
     const hit = frame.fresh ? null : recall(frame.sig || lastSig, '', isRole, frame.docSig);
-    if (hit) { showRecalled(frame, hit); keepCapture(frame, 'answered from memory'); if (isRole) roleLock = { kind: 'role', card: frame.role, frame, reqId: 0, text: hit.text, failed: false, seen: [] }; else if (frame.tabs && roleLock && roleLock.kind === 'tabs') roleLock.text = hit.text; return; }
+    if (hit) {
+      showRecalled(frame, hit); keepCapture(frame, 'answered from memory');
+      if (isRole) { roleLock = { kind: 'role', card: frame.role, frame, reqId: 0, text: hit.text, failed: false, seen: [] }; if (running) startConvo(); }   // the briefing remembered: its role play starts by itself all the same
+      else if (frame.tabs && roleLock && roleLock.kind === 'tabs') roleLock.text = hit.text;
+      return;
+    }
     keepCapture(frame, 'sent');
     skippedSince = -1;
     frameNo += 1;
@@ -2643,7 +2670,9 @@
     lastShot.src = frame.thumb; lastShot.hidden = false;
     flash.classList.remove('on'); void flash.offsetWidth; flash.classList.add('on');
 
-    if (active.length && (source === 'timer' || source === 'change')) {
+    // a speaking task does not queue behind the answer to an earlier picture: that answer is let go
+    if (isRole) { for (const r of active) if (!r.frame.question) r.ctrl.abort(); pending = null; }
+    else if (active.length && (source === 'timer' || source === 'change')) {
       if (S.busy === 'skip') { setStatus('thinking', `Busy · skipped ${fmtF(frameNo)}`); return; }
       if (S.busy === 'latest') { pending = frame; setStatus('thinking', `Busy · ${fmtF(frameNo)} queued`); return; }
     }
@@ -2669,10 +2698,11 @@
   }
 
   // ----- role-play cards: a card with a SETTING, a role to play and a TASK list -----
-  // Every new picture gets a quick look by the small fast model. A role card brings its BRIEFING (setting, the user's
-  // part, background, tasks; "I'm ready" then starts the live role play) and that is LOCKED on screen: other pictures (the
-  // desk, a hand, the same card again) change nothing and cost no full answer; only a DIFFERENT card replaces them.
-  // "Lens, next", Stop, or switching the setting off lets them go.
+  // Every new picture gets a quick look by the small fast model. A role card brings its BRIEFING (setting, who the role
+  // talks to, background, tasks) and its live role play, which starts by itself, and that is LOCKED on screen: other
+  // pictures (the desk, a hand, the same card again) change nothing and cost no full answer; only a DIFFERENT card —
+  // or another task — replaces them, also in the middle of a role play. "Lens, next", Stop, or switching the setting
+  // off lets them go.
   // { kind: 'role' | 'task', card: { role, setting, task }, frame, reqId, text, failed, seen } — what is locked on screen:
   // a role card's lines, or a writing task's finished text (kind 'task'; seen = the pages it was written from, so
   // showing one of them again changes nothing).
@@ -2709,74 +2739,355 @@
   }
   function clearMaterial() { roleMaterial = []; roleMorePending = null; clearTimeout(roleMoreTimer); roleMoreTimer = 0; }
 
-  // ----- the live role play: the model is the card's role, the user the other party -----
-  // After the briefing, "I'm ready" starts it. The user speaks; each transcribed sentence goes out the moment it
-  // lands (with the whole dialogue so far), and a pause of S.convoPause seconds decides whether a further sentence
-  // folds into it (convoHeard); the reply streams into the answer panel as it arrives (no word-by-word metering — it
-  // is read at a glance and answered). The camera loop pauses meanwhile.
-  // Turns run at S.convoEffort (low by default: the first words land about a second after the user stops; at max
-  // the model thinks for ten to forty seconds before each reply). The whole dialogue is saved into the storyline.
-  let convo = null;   // { card, role, counterpart, frame, brief, history: [{ role, text }], startedAt, pending, timer, inFlight, turns, ended }
+  // ----- reading the line aloud -----
+  // The line on screen in a role play is there to be read out. What the microphone hears is laid against it: the
+  // words that READ THE LINE are nobody's turn — they move the highlight and keep the line on screen until it has
+  // been read to its end — and only the rest (said before or after it, by the other party) is a turn.
+  // readAlong is a local alignment of one stretch of speech with the line (a word in common +2, a misheard or
+  // dropped word −1), so a word the engine drops, mishears or splits never breaks the run. A reading starts where
+  // the reading stood (base), runs in the line's order and fills the stretch: the line's words INSIDE a sentence of
+  // somebody's own ("So you've been coughing for two weeks — any blood?") are their words, not a reading.
+  //   line   the line's words, normalised          base    how many were read when this stretch of speech began
+  //   heard  the stretch as transcribed so far     mode    'known' — the lines are read out here (learned: see
+  //          convoKnown): what falls into place is the reading going on; 'strict' — they are read silently here
+  //          (learned): only a plain reading of five words or more counts; otherwise — not known yet
+  // → null (nothing in it reads the line), or { kind, from, to, seen, hits, span, before, after }:
+  //   'read'  the stretch reads the line (to: the place in the line after the last word read);
+  //   'split' it reads the line and, before or after, says other words (before / after: those words);
+  //   'again' the line, read already, is read once more from its top.
+  const sayWord = (t) => normWord(String(t).replace(/[\u2018\u2019\u02BC`]/g, '\''));
+  function readAlong(line, base, heard, mode) {
+    const strict = mode === 'strict', known = mode === 'known';
+    const raw = String(heard || '').split(/\s+/).filter(Boolean), w = [], at = [];
+    raw.forEach((t, i) => { const x = sayWord(t); if (x) { w.push(x); at.push(i); } });
+    const n = line.length, m = w.length;
+    if (!n || !m) return null;
+    // a cell: [score, where its run began in the stretch, where in the line, words in common, of four letters or more, of five or more]
+    let best = null, prev = new Array(n + 1).fill(null);
+    for (let i = 1; i <= m; i++) {
+      const cur = new Array(n + 1).fill(null), solid = w[i - 1].length >= 4 ? 1 : 0, long = w[i - 1].length >= 5 ? 1 : 0;
+      for (let j = 1; j <= n; j++) {
+        const eq = wordEq(w[i - 1], line[j - 1]), d = prev[j - 1], u = prev[j], l = cur[j - 1];
+        let c = null, onWord = false;
+        if (eq) { c = d ? [d[0] + 2, d[1], d[2], d[3] + 1, d[4] + solid, d[5] + long] : [2, i - 1, j - 1, 1, solid, long]; onWord = true; }
+        else if (d && d[0] > 1) c = [d[0] - 1, d[1], d[2], d[3], d[4], d[5]];                                             // a word misheard
+        if (u && u[0] > 1 && (!c || u[0] - 1 > c[0])) { c = [u[0] - 1, u[1], u[2], u[3], u[4], u[5]]; onWord = false; }   // a word heard that the line does not have
+        if (l && l[0] > 1 && (!c || l[0] - 1 > c[0])) { c = [l[0] - 1, l[1], l[2], l[3], l[4], l[5]]; onWord = false; }   // a word of the line not heard
+        cur[j] = c;
+        if (onWord && (!best || c[0] > best.c[0] || (c[0] === best.c[0] && (c[3] > best.c[3] || (c[3] === best.c[3] && Math.abs(c[2] - base) < Math.abs(best.c[2] - base)))))) best = { c, i, j };
+      }
+      prev = cur;
+    }
+    if (!best) return null;
+    const wi = best.c[1], li = best.c[2], solid = best.c[4], long = best.c[5], we = best.i, le = best.j;
+    let hits = best.c[3];
+    const spanW = we - wi, spanL = le - li;
+    const dense = (share) => hits >= Math.ceil(spanW * share) && hits >= Math.ceil(spanL * share);
+    let lead = wi, trail = m - we, to = le, kind = '';
+    // a word or two before or after the run that are not the line's: misheard, they stand for the words of the line in their place
+    const mishear = (most) => { if (lead && lead <= most && lead <= li - base) lead = 0; if (trail && trail <= 2 && trail <= n - le) { to = le + trail; trail = 0; } };
+    if (le <= base) {
+      // nothing past what was read already: the line once more, from its top and all of it — or its words in somebody's mouth
+      if (!lead && !trail && li <= 1 && hits >= Math.max(3, Math.ceil(n * 0.7))) kind = 'again';
+    } else if (known) {
+      // The lines are read out here and this one is not read to its end: what falls into place is the reading going
+      // on, however the engine heard it. In mid-line (some of it read already) the run may start anywhere further on —
+      // words unheard or misheard before it — and a short breath may hold one word of the line and a misheard one. A
+      // line not begun yet is begun at its top, as anywhere else (a long plain run of its words aside).
+      const mid = base > 0;
+      if (hits >= 3) {
+        mishear(mid && hits >= 4 ? 8 : 2);
+        const placed = mid || li <= 1 || (li <= 2 && hits >= 5) || (hits >= 6 && !lead && !trail);
+        if (placed && dense(0.5)) kind = !lead && !trail ? 'read' : (!lead || !trail) && dense(0.6) ? 'split' : '';
+      } else if (hits === 2) {
+        // two words of what comes next: side by side with at most one stray word about them, or a word apart with one of them a word of some length
+        const tight = spanW === 2 && spanL === 2 && lead + trail <= 1, loose = spanW <= 4 && spanL <= 4 && long >= 1 && lead <= 1 && trail <= 2;
+        if ((tight || loose) && li <= base + 2 && lead <= Math.max(0, li - base) && trail <= n - le) { kind = 'read'; to = le + trail; lead = trail = 0; }
+      } else if (m <= 2 && li <= base + 1) { kind = 'read'; to = Math.min(n, le + trail); lead = trail = 0; }                    // the next word of the line (and a misheard one beside it)
+      else if (base > 0 && m <= 3 && solid && li <= base + 2) { kind = 'read'; to = Math.min(n, le + trail); lead = trail = 0; }   // in mid-line: a short breath with one clear word of what comes next
+      if (!kind && mid && m >= 2 && m <= 8) {
+        // In mid-line, heard badly — no run holds: the breath is laid over the words that come next, in their order (the longest
+        // common subsequence, taken as early in the line as it goes). Half of its words in place, starting where the
+        // reading stands, and one of them a word of some length (or three of them): the reading going on.
+        const lo = Math.max(0, base - 1), K = Math.min(n, base + m + 4) - lo, T = [];
+        for (let i = m; i >= 0; i--) { T[i] = new Array(K + 1).fill(0); if (i < m) for (let j = K - 1; j >= 0; j--) T[i][j] = wordEq(w[i], line[lo + j]) ? 1 + T[i + 1][j + 1] : Math.max(T[i + 1][j], T[i][j + 1]); }
+        let i = 0, j = 0, cnt = 0, first = -1, last = -1, lastW = -1, strong = false;
+        while (i < m && j < K) {
+          if (wordEq(w[i], line[lo + j]) && T[i][j] === 1 + T[i + 1][j + 1]) { if (first < 0) first = lo + j; last = lo + j; lastW = i; cnt++; if (w[i].length >= 5) strong = true; i++; j++; }
+          else if (T[i + 1][j] >= T[i][j + 1]) i++; else j++;
+        }
+        if (cnt >= 2 && cnt >= Math.ceil(m * 0.5) && first <= base + 2 && last >= base && (cnt >= 3 || strong)) {
+          kind = 'read'; hits = cnt; to = Math.min(n, last + 1 + Math.min(2, m - 1 - lastW)); lead = trail = 0;
+        }
+      }
+    } else if (hits >= 3) {
+      mishear(2);
+      // where the reading stood (a word may be missing; two when the run is long), further on once the line is being
+      // read — or a long plain run of the line's words wherever it starts (its first words went unheard)
+      const placed = li <= base + 1 || (li <= base + 2 && hits >= 5) || (base >= 3 && hits >= 4) || (hits >= 6 && !lead && !trail);
+      if (placed && dense(0.6)) {
+        if (!lead && !trail) kind = 'read';
+        else if ((!lead || !trail) && dense(0.75)) kind = 'split';   // other words on one side only: before the reading, or after it
+      }
+    } else if (hits === 2) {
+      // two words side by side in their place and nothing else said — in a line of two or three words, one of them misheard
+      if (spanW === 2 && spanL === 2 && li <= base + 1) {
+        if (!lead && !trail) { if (solid || n <= 3) kind = 'read'; }
+        else if (n <= 3 && solid && lead + trail === 1 && lead <= li - base && trail <= n - le) { kind = 'read'; to = le + trail; lead = 0; trail = 0; }
+      }
+    } else if (m === 1 && li === base) kind = 'read';   // a lone word, and it is the next word of the line
+    if (!kind) return null;
+    if (strict && (kind !== 'read' || hits < Math.min(n, 5))) return null;
+    return { kind, from: li, to: kind === 'again' ? le : to, seen: le, hits, span: Math.max(spanW, spanL),   // (seen: the place after the last word heard in its place; to may count a misheard word or two after it)
+      before: lead ? raw.slice(0, at[wi]).join(' ') : '', after: trail ? raw.slice(at[we]).join(' ') : '' };
+  }
+  // The line on screen as it is read: tok — its words as shown; norm — the ones that can be said, normalised (at:
+  // where each sits in tok); pos — read so far; base — read when the current stretch of speech began; hits — words
+  // heard in their place; lastAt — when the reading last moved on; soft — the reading broke off into other words.
+  function newLine(text) {
+    const ln = { text: '', tok: [], norm: [], at: [], pos: 0, base: 0, hits: 0, hitsBase: 0, clean: 0, cleanBase: 0, lastAt: 0, soft: false,
+      cont: false, asked: false, settled: false, unsaid: false, mixed: false };
+    growLine(ln, text);
+    return ln;
+  }
+  function growLine(ln, text) {   // more of it arrived (the reply is still streaming): the place is kept
+    ln.text = String(text || ''); ln.tok = ln.text.split(/\s+/).filter(Boolean); ln.norm = []; ln.at = [];
+    ln.tok.forEach((t, i) => { const x = sayWord(t); if (x) { ln.norm.push(x); ln.at.push(i); } });
+    ln.pos = Math.min(ln.pos, ln.norm.length); ln.base = Math.min(ln.base, ln.pos);
+  }
+  const READ_BEAT_MS = 700;      // the last word of the line was heard: the moment it takes to finish saying it
+  const READ_TAIL_MS = 2000;     // all but the last word or two heard, then this long with no further word: the tail was said, not heard
+  const READ_SOFT_MS = 2500;     // two or three words of the line heard, or the reading broken off by other words: held this long for the next word
+  const READ_STALL_MS = 8000;    // well into the line and no word of it for this long: the reading was given up
+  const READ_TRUST_MS = 6000;    // (before the lines are known to be read out here) a word-for-word reading that stopped mid-line: this long to go on
+  // Where the line stands: 'unread' (never begun aloud), 'reading' (begun, the voice on it a moment ago: it stays),
+  // 'done' (read to its end), 'left' (begun, then given up), 'none' (no line).
+  function lineState(ln, now) {
+    if (!ln || !ln.norm.length) return 'none';
+    const n = ln.norm.length, left = n - ln.pos, quiet = now - ln.lastAt;
+    if (!(ln.hits >= 2 || (ln.hits >= 1 && n <= 2))) return 'unread';
+    if (left <= 0) return quiet < READ_BEAT_MS ? 'reading' : 'done';
+    if (left <= 1 && quiet >= READ_BEAT_MS) return 'done';
+    if (left <= Math.max(1, Math.min(3, Math.round(n * 0.15))) && quiet >= READ_TAIL_MS) return 'done';
+    return quiet < (ln.hits >= 4 && !ln.soft ? READ_STALL_MS : READ_SOFT_MS) ? 'reading' : 'left';
+  }
+
+  // ----- the live role play: the model writes the lines of the card's role; what is heard is the other party -----
+  // The author's spec, Dec 26: "make sure my current paragraph I should read from stays on until I am done reading it
+  // from my screen 100% … recognize different tasks (eg switching between being a patient and a doctor) when given
+  // automatically without me needing to tap on the phone … start the role play without me needing to say 'I am ready'".
+  // A role card's briefing is hardly on screen when the role play STARTS BY ITSELF (startConvo from displayAnswer, or
+  // from a remembered briefing): the role's first line comes up, large, and every line from then on is there to be
+  // read out. What the microphone hears is laid against the line on screen (readAlong): the words that read the
+  // line are nobody's turn — the highlight follows them, and the line STAYS until it has been read to its end
+  // (lineState) — and everything else is the other party's turn: each transcribed sentence goes out the moment it
+  // lands (with the whole dialogue so far), a pause of S.convoPause decides whether a further sentence folds into
+  // it, and its reply takes the screen only when the line there is no longer being read (convoShow). When the line
+  // has been read and nobody answers, the next line follows by itself (convoCarryOn). The camera keeps looking
+  // meanwhile: a different card or task ends the role play and brings its own (decideRole).
+  // Turns run at S.convoEffort (low by default: the first words land about a second after the other party stops; at
+  // max the model thinks for ten to forty seconds before each reply). The whole dialogue is saved into the storyline.
+  // { card, role, counterpart, frame, brief, briefText, history: [{ role, text }], startedAt (0 until the first words),
+  //   pending, timer, inFlight, turns, ended, line, reads, others … }
+  let convo = null;
   function convoActive() { return !!convo && !convo.ended; }
-  const convoElapsed = () => convo ? Math.round((Date.now() - convo.startedAt) / 1000) : 0;
+  const convoElapsed = () => convo && convo.startedAt ? Math.round((Date.now() - convo.startedAt) / 1000) : 0;   // the clock runs from the first words, not from the card
   const convoClock = () => { const e = convoElapsed(); return Math.floor(e / 60) + ':' + String(e % 60).padStart(2, '0'); };
   function counterpartOf(role) {
     const r = (role || '').toLowerCase();
     if (/doctor|physician|gp|nurse|pharmacist|dentist|physio|therapist|midwife|clinician|surgeon|vet/.test(r)) return 'the patient (or the relative or carer the card describes)';
     return 'the doctor or nurse (the health professional in this scene)';
   }
+  // Stage cues: what the app sends in place of words nobody said — the start, and silence after a line was read.
+  // They ride in the dialogue as the user's turn and are left out of everything shown or saved.
+  const START_CUE = (role) => '[The role play begins. Open the conversation with your first line as the ' + role + ' — greet the other party or begin as the situation calls for, in one or two sentences.]';
+  const CARRY_CUE = '[No reply was heard. Carry on yourself: your next line — the next thing you would say or ask.]';
+  const CUE_RE = /^\[(?:The role play begins|No reply was heard|I am ready)[^\]]*\]\s*/;
+  const isCue = (t) => CUE_RE.test(t || '') && !String(t).replace(CUE_RE, '').trim();
+  const CARRY_SOLO_MS = 1200;    // the line read and nobody else heard lately: the next line after this much silence
+  const CARRY_DUO_MS = 6000;     // the other party has been answering: they get this long first
+  const CARRY_LEFT_MS = 12000;   // the line given up past its middle and nothing at all said for this long
+  const CARRY_SHOW_MS = 800;     // a line fetched ahead shows only into this much silence
+  const CLOSE_WAIT_MS = 9000;    // the closing line: this long to begin reading it before the role play is over
   function startConvo() {
     if (!roleLock || roleLock.kind !== 'role' || !roleLock.text) return;
     if (convo && !convo.ended) return;
     const role = roleLock.card.role || 'the role on the card';
-    convo = { card: roleLock.card, role, counterpart: counterpartOf(role), frame: roleLock.frame, brief: splitAnswer(roleLock.text).body || roleLock.text,
-      history: [], startedAt: Date.now(), pending: '', timer: 0, inFlight: null, turns: 0, ended: false, lastUser: '', lastInterim: '', firstWordMs: [] };
-    for (const r of active) r.ctrl.abort();   // nothing else on the wire while the conversation runs
+    convo = { card: roleLock.card, role, counterpart: counterpartOf(role), frame: roleLock.frame, brief: splitAnswer(roleLock.text).body || roleLock.text, briefText: roleLock.text,
+      history: [], startedAt: 0, openedAt: Date.now(), pending: '', timer: 0, inFlight: null, turns: 0, ended: false, lastUser: '', lastInterim: '', firstWordMs: [],
+      line: null, lineNo: 0, lineWas: '', els: [], reads: 0, proof: 0, loose: null, dropped: 0, others: 0, otherLine: -9, soloRun: 0, heardAt: 0, closing: 0, switchTo: null, failedAt: 0, fails: 0, ticker: 0 };
+    for (const r of active) if (!r.frame.question) r.ctrl.abort();   // no other camera answer on the wire while the conversation runs
     pending = null; showingTranscript = false;
     if (reader.open && readerEl.classList.contains('feed')) closeReader();
     setPanel(true);
     hideBanner();
-    setStatus('armed', 'Role play · you are ' + convo.counterpart.replace(/ \(.*\)$/, '') + ' · Claude is the ' + role);
-    renderConvo(true);
-    convo.pending = '[I am ready. Open the conversation with your first line as the ' + role + ' — greet me or begin as the situation calls for, in one or two sentences.]';
+    convo.ticker = setInterval(convoTick, 200);
+    setStatus('armed', 'Role play — the ' + role + '\'s first line is coming · it starts by itself');
+    renderConvo();
+    convo.pending = START_CUE(role);
     convoSend();
   }
-  const OPENER_RE = /^\[I am ready[^\]]*\]\s*/;   // the cue that opens the conversation is not the user's words
-  // The user's words, as they come. A transcribed sentence goes out AT ONCE — the model starts on it while the
+  const convoBegin = (c) => { if (!c.startedAt) c.startedAt = Date.now(); };   // the first words: the clock starts
+  // Are the lines READ OUT here? Learned, not set: a line of six words or more read out to its end is proof for this
+  // role play (c.proof); two of them are remembered on the phone for the next (S.convoReader = true), and a whole role
+  // play in which no line was read out says the opposite (false: the lines are read silently and answered).
+  //   convoKnown   — a reading is taken at its word (one proof, or the phone remembers);
+  //   convoReadOut — a line never begun before the other party spoke again was never said (two proofs, or the phone remembers).
+  const convoKnown = (c) => S.convoReader === true || c.proof >= 1;
+  const convoReadOut = (c) => (S.convoReader === true || c.proof >= 2) && (c.reads > 0 || c.dropped < 2);
+  // What was heard, against the line on screen. Partial transcripts move the highlight as the words come; the
+  // finished stretch settles it — and takes back what its first words seemed to read when the stretch as a whole
+  // turns out to be somebody's own sentence. Until the lines are known to be read out here, a reading that stops
+  // short of the line's end is taken ON TRUST (c.loose): read on within a moment and it stands; if not, the stretch
+  // was somebody's own words after all — the line's opening words reflected back, say — and goes as their turn, whole.
+  function convoRead(c, text, isFinal) {
+    const ln = c.line;
+    if (!ln || !ln.norm.length) return null;
+    const n = ln.norm.length, known = convoKnown(c);
+    const r = readAlong(ln.norm, ln.base, text, known ? 'known' : S.convoReader === false ? 'strict' : '');
+    const now = Date.now();
+    if (!r) {
+      if (isFinal && (ln.pos !== ln.base || ln.hits !== ln.hitsBase)) { ln.pos = ln.base; ln.hits = ln.hitsBase; ln.clean = ln.cleanBase; ln.soft = false; paintLine(c); }
+      return null;
+    }
+    const again = r.kind === 'again', to = Math.min(known ? r.to : (isFinal ? r.seen : r.to), n), moved = !again && to > ln.pos;
+    if (c.loose && c.loose.ln === ln && !again && to > c.loose.to) c.loose = null;   // read on: what was taken on trust stands
+    if (!again) {
+      const was = { pos: ln.base, hits: ln.hitsBase, clean: ln.cleanBase };
+      if (isFinal) ln.pos = Math.max(ln.base, to); else if (moved) ln.pos = to;
+      ln.hits = isFinal ? ln.hitsBase + r.hits : Math.max(ln.hits, ln.hitsBase + r.hits);
+      ln.clean = ln.cleanBase + r.hits;
+      const short = n - ln.pos > Math.max(1, Math.min(3, Math.round(n * 0.15)));   // (as lineState: further from the end than a tail that went unheard)
+      // (word for word from where the reading stood — a reading by every sign: it gets READ_TRUST_MS to go on; otherwise READ_SOFT_MS)
+      if (isFinal && !known && r.kind === 'read' && short && r.hits >= 2) c.loose = { ln, text, at: now, to: ln.pos, was, fresh: true, wait: r.from === was.pos && r.hits >= 5 && r.hits >= r.span * 0.95 ? READ_TRUST_MS : READ_SOFT_MS };
+    }
+    if (moved || again) ln.lastAt = now;
+    ln.soft = r.kind === 'split' && !!r.after;
+    if (isFinal) { ln.base = ln.pos; ln.hitsBase = ln.hits; ln.cleanBase = ln.clean; if (r.kind === 'split') ln.mixed = true; }
+    convoBegin(c);
+    paintLine(c);
+    return r;
+  }
+  // The stretch taken on trust was not read on: it was somebody's own sentence. The line is as it was before it,
+  // and the stretch (with anything said since) is their turn.
+  function convoLoose(c, more) {
+    const lo = c.loose; c.loose = null;
+    if (!lo) return more || '';
+    if (lo.ln === c.line) { const ln = lo.ln; ln.pos = ln.base = lo.was.pos; ln.hits = ln.hitsBase = lo.was.hits; ln.clean = ln.cleanBase = lo.was.clean; ln.soft = false; paintLine(c); }
+    return (lo.text + ' ' + (more || '')).trim();
+  }
+  // A partial transcript: reading moves the highlight; anything else is the other party speaking — the pause starts
+  // over (an empty or repeated partial, a keepalive, does not count), and a line fetched for the silence is let go.
+  function convoInterim(t) {
+    t = (t || '').trim(); if (!t || !convoActive() || t === convo.lastInterim) return;
+    const c = convo; c.lastInterim = t; c.heardAt = Date.now();
+    const r = convoRead(c, t, false);
+    if (r && !r.before && !r.after) return;   // the line being read: nobody's turn
+    convoBegin(c);
+    const f = c.inFlight;
+    if (f && f.cont && !f.shown) { try { f.ctrl.abort(); } catch (e) {} c.inFlight = null; if (c.line) c.line.asked = false; renderConvo(); }
+    if (c.timer || (c.inFlight && c.inFlight.provisional)) convoSchedule();
+  }
+  // A finished stretch of speech: the words that read the line are dropped, the rest is the other party's turn
+  function convoSaid(text) {
+    if (!convoActive()) return;
+    const c = convo; c.lastInterim = ''; c.heardAt = Math.max(c.heardAt, Date.now() - 700);
+    const r = convoRead(c, text, true);
+    let other = r ? [r.before, r.after].filter(Boolean).join(' ').trim() : String(text || '').trim();
+    const lo = c.loose;
+    if (lo && lo.fresh) lo.fresh = false;                    // (this very stretch, just taken on trust)
+    else if (lo && other) {
+      // other words follow a stretch taken on trust. Read word for word, it was a reading and the other party is
+      // talking into it: it stands, and only their words are the turn. Otherwise both are one person's own words.
+      if (lo.wait === READ_TRUST_MS) c.loose = null; else other = convoLoose(c, other);
+    }
+    if (!other || !/[\p{L}\p{N}]/u.test(other)) return;
+    convoHeard(other);
+  }
+  // The other party's words, as they come. A transcribed sentence goes out AT ONCE — the model starts on it while the
   // pause (S.convoPause) still runs — but stays PROVISIONAL until the pause has passed with nothing more said: the
   // reply is kept back meanwhile, and a further sentence inside the pause aborts the request and sends both
   // together. So the pause costs no time (it overlaps the model's thinking) and still keeps a turn in one piece.
-  // Words said while a committed reply is still coming wait and go as the next turn.
+  // The same goes for a reply kept back because the line on screen is still being read, and for a line fetched for
+  // a silence that did not last. Words said while a reply is already coming onto the screen wait and go as the next turn.
   function convoHeard(text) {
     if (!convoActive()) return;
     const c = convo;
     text = text.trim(); if (!text) return;
-    if (c.inFlight && c.inFlight.provisional) {   // the last sentence is still inside its pause: this one joins it
-      const prev = c.inFlight.userText;
-      try { c.inFlight.ctrl.abort(); } catch (e) {} c.inFlight = null;
-      c.pending = prev + ' ' + (c.pending ? c.pending + ' ' : '') + text;
+    if (c.closing) return;   // the closing line is on screen: nothing more is answered
+    convoBegin(c); c.others++; c.otherLine = c.lineNo; c.soloRun = 0;
+    const f = c.inFlight;
+    if (f && !f.shown && (f.provisional || f.kept || f.cont)) {
+      const prev = isCue(f.userText) ? '' : f.userText;
+      try { f.ctrl.abort(); } catch (e) {} c.inFlight = null;
+      c.pending = (prev ? prev + ' ' : '') + (c.pending ? c.pending + ' ' : '') + text;
     } else c.pending = (c.pending ? c.pending + ' ' : '') + text;
     if (!c.inFlight) convoSend(); else convoSchedule();
   }
-  // still talking (new words in a partial transcript): the pause starts over — an empty or repeated partial (a keepalive) does not count
-  function convoInterim(t) { t = (t || '').trim(); if (!t || !convoActive() || t === convo.lastInterim) return; convo.lastInterim = t; if (convo.timer || (convo.inFlight && convo.inFlight.provisional)) convoSchedule(); }
   const convoPauseMs = () => Math.max(300, (parseFloat(S.convoPause) || 0.6) * 1000);
   function convoSchedule() {
     clearTimeout(convo.timer);
     convo.timer = setTimeout(convoPauseOver, convoPauseMs());
   }
-  // the pause has passed: a provisional request is committed (its reply shows from here on), or waiting words go out
+  // the pause has passed: a provisional request is committed (its reply may take the screen from here on), or waiting words go out
   function convoPauseOver() {
     if (!convoActive()) return;
     const c = convo; c.timer = 0;
-    if (c.inFlight) { if (c.inFlight.provisional) { c.inFlight.provisional = false; renderConvo(true); if (c.inFlight.done) convoSettle(c, c.inFlight); } return; }
+    if (c.inFlight) { if (c.inFlight.provisional) { c.inFlight.provisional = false; if (!convoShow(c)) renderConvo(); } return; }
     if (c.pending) convoSend();
+  }
+  // Read out, a line that was never begun before the other party spoke again was never said: it leaves the dialogue
+  // (with the cue that asked for it, if one did), and their words join the ones it had answered.
+  function convoUnsaid(c, text) {
+    const ln = c.line, h = c.history;
+    if (isCue(text) || !ln || ln.unsaid || !ln.settled || !convoReadOut(c) || lineState(ln, Date.now()) !== 'unread' || h.length < 2 || h[h.length - 1].role !== 'assistant') return text;
+    h.pop(); const u = h.pop();
+    c.turns = Math.max(0, c.turns - 1); c.dropped++; ln.unsaid = true;
+    return (u && !isCue(u.text) ? u.text + ' ' : '') + text;
   }
   function convoSend() {
     if (!convoActive() || !convo.pending || convo.inFlight) return;
-    const text = convo.pending; convo.pending = '';
-    convoRequest(text);
+    const text = convoUnsaid(convo, convo.pending); convo.pending = '';
+    convoRequest(text, false);
     convoSchedule();   // the pause: words inside it fold into this request
+  }
+  // Nobody answered: the role's next line by itself. Alone (nobody else heard over the last lines) it follows the
+  // reading closely — once a line fetched this way has been read out, the next is fetched while the current one is
+  // still being read, to be there when it ends; with another party answering, they get their time first.
+  function convoCarryOnDue(c, st, now) {
+    const ln = c.line;
+    if (!ln || !ln.settled || ln.asked || c.closing || now - c.failedAt < 4000) return false;
+    const duo = c.lineNo - c.otherLine <= 2, quiet = now - Math.max(c.heardAt, ln.lastAt);
+    if (st === 'done') return quiet >= (duo ? CARRY_DUO_MS : CARRY_SOLO_MS);
+    if (st === 'reading') return !duo && c.soloRun >= 1 && ln.pos >= ln.norm.length * 0.6;
+    if (st === 'left') return ln.pos >= ln.norm.length * 0.5 && quiet >= CARRY_LEFT_MS;
+    return false;
+  }
+  function convoCarryOn(c) { c.line.asked = true; convoRequest(CARRY_CUE, true); }
+  // the line that leaves the screen: read out to its end, or not
+  function convoCloseLine(c, st) {
+    const ln = c.line; if (!ln || !ln.norm.length) return;
+    if (st === 'done' && ln.clean >= Math.ceil(ln.norm.length * 0.6)) {
+      c.reads++; if (ln.cont) c.soloRun++;
+      if (ln.norm.length >= 6 && !ln.mixed) c.proof++;   // (a line of some length, read out plainly: no other words in the same breath)
+      if (c.proof >= 2 && S.convoReader !== true) { S.convoReader = true; saveSettings(); }
+    } else if (ln.cont) c.soloRun = 0;
+  }
+  const lineText = (t) => String(t || '').replace(/\s*\[End of role play\]\s*$/i, '').replace(/\s*\[(?:E(?:n(?:d(?: [^\]]*)?)?)?)?$/i, '').trim();   // (the marker, whole or still arriving, is not part of the line)
+  // The reply takes the screen — unless the line there is being read out: then it waits, and the line stays, until
+  // that line has been read to its end (or the reading was given up). A line fetched for a silence shows only into silence.
+  function convoShow(c) {
+    const f = c.inFlight;
+    if (!f || f.provisional || f.shown) return false;
+    const now = Date.now(), st = lineState(c.line, now), text = lineText(f.text);
+    const wait = st === 'reading' || (f.cont && now - c.heardAt < CARRY_SHOW_MS);
+    if (wait || !text) { if (f.kept !== wait) { f.kept = wait; renderConvo(); } return false; }
+    convoCloseLine(c, st);
+    f.shown = true; f.kept = false;
+    c.line = newLine(text); c.line.cont = f.cont; c.lineNo++; c.lineWas = '';
+    renderConvo();
+    if (f.done) convoSettle(c, f);
+    return true;
   }
   function convoMessages(c, userText) {
     const total = Math.max(1, parseFloat(S.convoMinutes) || 5), el = convoElapsed();
@@ -2792,13 +3103,13 @@
     msgs.push({ role: 'user', content: userText + '\n\n' + clock });
     return msgs;
   }
-  async function convoRequest(userText) {
+  async function convoRequest(userText, cont) {
     const c = convo;
     const body = { model: S.model, max_tokens: 400, stream: true, output_config: { effort: S.convoEffort || 'low' },
       system: [{ type: 'text', text: convoRules(c), cache_control: { type: 'ephemeral' } }], messages: convoMessages(c, userText) };   // the dialogue so far, then these words
-    const f = c.inFlight = { ctrl: new AbortController(), text: '', userText, provisional: true, done: false, startedAt: Date.now(), firstAt: 0 };
-    c.lastUser = userText.replace(OPENER_RE, '');
-    renderConvo(true);
+    const f = c.inFlight = { ctrl: new AbortController(), text: '', userText, provisional: !cont, shown: false, kept: false, cont: !!cont, done: false, startedAt: Date.now(), firstAt: 0 };
+    c.lastUser = isCue(userText) ? '' : userText;   // (a cue is the app's own: nothing was heard)
+    renderConvo();
     try {
       const res = await claudeFetch(body, f.ctrl.signal, false);   // the model in force, at the role play's own effort
       const [pIn, pOut, pRead] = priceFor(body.model);
@@ -2807,73 +3118,150 @@
         if (c.inFlight !== f) return;
         if (ev === 'content_block_delta' && data.delta && data.delta.type === 'text_delta') {
           if (!f.firstAt) { f.firstAt = Date.now(); c.firstWordMs.push(f.firstAt - f.startedAt); }
-          f.text += data.delta.text; if (!f.provisional) renderConvo(true);
+          f.text += data.delta.text;
+          if (f.shown) { growLine(c.line, lineText(f.text)); renderConvo(); } else convoShow(c);
         } else if (ev === 'message_start' && data.message && data.message.usage) {
           const u = data.message.usage; sessionCost += ((u.input_tokens || 0) * pIn + (u.cache_creation_input_tokens || 0) * pIn * 1.25 + (u.cache_read_input_tokens || 0) * pIn * pRead) / 1e6;
         } else if (ev === 'message_delta' && data.usage) { sessionCost += ((data.usage.output_tokens || 0) * pOut) / 1e6; refreshReadouts(); }
         else if (ev === 'error') throw new Error((data.error && data.error.message) || 'stream error');
       });
       if (c.inFlight !== f) return;   // folded into a later request, or the role play ended
-      f.done = true;
-      if (!f.provisional) convoSettle(c, f);   // else the pause settles it (convoPauseOver)
+      f.done = true; c.fails = 0;
+      if (!lineText(f.text)) { c.inFlight = null; renderConvo(); return; }   // an empty reply: nothing to put up
+      if (f.shown) convoSettle(c, f); else convoShow(c);   // (not yet on screen — the pause, or the line being read: convoPauseOver / convoTick put it there and settle it)
     } catch (e) {
       if (c.inFlight !== f) return;
       c.inFlight = null;
       if (e.name === 'AbortError') return;
-      c.pending = userText.replace(OPENER_RE, '') + (c.pending ? ' ' + c.pending : '');   // the words were not answered: they go again with the next turn
-      showBanner('Role play: the reply failed (' + (e.message || e) + '). Say it again, or say "Lens, next" to end the role play.', 'note');
-      renderConvo(false);
+      c.failedAt = Date.now(); c.fails++;
+      if (cont) { if (c.line) c.line.asked = false; }   // asked again after a moment, if it is still quiet
+      else if (isCue(userText)) { if (c.fails <= 3) setTimeout(() => { if (convo === c && !c.ended && !c.inFlight && !c.pending && !c.history.length) { c.pending = userText; convoSend(); } }, 3000); }
+      else c.pending = userText + (c.pending ? ' ' + c.pending : '');   // the words were not answered: they go again with the next turn
+      showBanner('Role play: the reply failed (' + (e.message || e) + '). It is tried again with the next words heard; "Lens, next" ends the role play.', 'note');
+      renderConvo();
     }
   }
-  // the reply is in and the pause is over: the turn joins the dialogue; words that arrived meanwhile go next
+  // the reply is in and on screen: the turn joins the dialogue; words that arrived meanwhile go next
   function convoSettle(c, f) {
     if (c.inFlight !== f) return;
-    const raw = (f.text || '').trim();
-    const done = /\[End of role play\]/i.test(raw);
+    const raw = (f.text || '').trim(), text = lineText(raw);
     c.history.push({ role: 'user', text: f.userText });
-    c.history.push({ role: 'assistant', text: raw.replace(/\s*\[End of role play\]\s*$/i, '').trim() });
+    c.history.push({ role: 'assistant', text });
     c.turns++;
     c.inFlight = null;
-    renderConvo(false);
-    if (done || convoElapsed() > (Math.max(1, parseFloat(S.convoMinutes) || 5) * 60 + 90)) { endConvo('finished'); return; }
+    if (c.line) { growLine(c.line, text); c.line.settled = true; }
+    // the model closed the conversation: its last line stays to be read, then the role play is over (convoTick)
+    if (/\[End of role play\]/i.test(raw)) { c.closing = Date.now(); c.pending = ''; clearTimeout(c.timer); c.timer = 0; renderConvo(); return; }
+    renderConvo();
+    if (c.startedAt && convoElapsed() > (Math.max(1, parseFloat(S.convoMinutes) || 5) * 60 + 90)) { endConvo('finished'); return; }
     if (c.pending && !c.timer) convoSend();
   }
-  function renderConvo(streaming) {
+  // Five times a second: the line's state (read to its end? given up?) decides what may happen next
+  function convoTick() {
+    const c = convo;
+    if (!c || c.ended) return;
+    const now = Date.now(), st = lineState(c.line, now);
+    if (st !== c.lineWas) { c.lineWas = st; renderConvo(); }
+    else { const w = answerBody.querySelector('.convo-who'), t = convoWho(c); if (w && w.textContent !== t) w.textContent = t; }   // (the clock in the panel keeps time)
+    if (c.loose && now - c.loose.at > c.loose.wait) { const t = convoLoose(c, ''); if (t) convoHeard(t); return; }   // taken on trust and not read on: their turn after all
+    if (c.switchTo && st !== 'reading') { const go = c.switchTo; c.switchTo = null; go(); return; }   // another card or task was waiting for the line to be read
+    if (c.closing) { if (st !== 'reading' && (st !== 'unread' || now - c.closing > CLOSE_WAIT_MS)) endConvo('finished'); return; }
+    if (c.inFlight) { if (!c.inFlight.provisional && !c.inFlight.shown) convoShow(c); return; }
+    if (c.pending) { if (!c.timer) convoSend(); return; }
+    if (c.timer) return;
+    if (convoCarryOnDue(c, st, now)) convoCarryOn(c);
+  }
+  // the highlight: the words read fade, the next one is underlined, and it is kept in view
+  function paintLine(c) {
+    const ln = c.line, els = c.els;
+    if (!ln || !els || !els.length) return;
+    const cut = ln.pos >= ln.norm.length ? ln.tok.length : ln.at[ln.pos];   // the next word to read, among the words shown
+    for (let i = 0; i < els.length; i++) { const k = i < cut ? 'w read' : (i === cut && ln.pos > 0 ? 'w cur' : 'w'); if (els[i].className !== k) els[i].className = k; }
+    if (ln.pos > 0 && c.scrolled !== cut) { c.scrolled = cut; convoScroll(els[Math.min(cut, els.length - 1)]); }
+  }
+  // the word being read stays in view: the panel scrolls by itself when a long line runs below its edge (the panel's
+  // own scroller, by layout offsets — the panel may be turned with the phone)
+  function convoScroll(el) {
+    const sc = answerBody.parentElement;
+    if (!el || !sc || !el.isConnected || !sc.clientHeight) return;
+    const y = el.offsetParent === sc ? el.offsetTop : el.offsetTop - sc.offsetTop, h = el.offsetHeight || 36;
+    if (y + h > sc.scrollTop + sc.clientHeight - 20) sc.scrollTop = y + h - sc.clientHeight + 64;   // below the edge: up, with a line to spare
+    else if (y < sc.scrollTop) sc.scrollTop = Math.max(0, y - 40);
+  }
+  // the small line under the role's line: what it is waiting for
+  function convoNoteText(c) {
+    const f = c.inFlight, st = lineState(c.line, Date.now());
+    if (c.ended) return ['', false];
+    if (c.closing) return ['the closing line', true];
+    if (f && f.kept && lineText(f.text)) return ['the next line is ready — it follows when this one has been read', false];
+    if (!c.line) return ['', false];
+    if (st === 'reading') return ['stays until you have read it to the end', true];
+    if (!c.startedAt) return ['read it out — it stays until you have read it to the end · what is said back brings the next line · another card switches by itself', true];
+    return ['', false];
+  }
+  function convoNote(c) {
+    const el = answerBody.querySelector('.convo-note');
+    if (!el) return;
+    const [text, quiet] = convoNoteText(c);
+    if (el.textContent !== text) el.textContent = text;
+    el.className = 'convo-note' + (quiet ? ' quiet' : '');
+    el.hidden = !text;
+  }
+  function renderConvo() {
     const c = convo; if (!c) return;
-    const cur = c.inFlight && c.inFlight.text && !c.inFlight.provisional ? c.inFlight.text.replace(/\s*\[End of role play\]\s*$/i, '') : '';
-    const last = [...c.history].reverse().find((h) => h.role === 'assistant');
-    const line = cur || (last ? last.text : '');
-    const waiting = !!c.inFlight && !cur;
-    const who = '<div class="convo-who">' + esc(c.role) + ' · role play ' + convoClock() + (c.ended ? ' · ended' : '') + '</div>';
-    const you = c.lastUser ? '<div class="convo-you">You: ' + esc(c.lastUser) + '</div>' : '';
-    const body = line ? '<div class="convo-line' + (waiting ? ' stale' : '') + '">' + esc(line) + (streaming && cur ? '<span class="cursor" aria-hidden="true"></span>' : '') + '</div>' : (waiting ? '<div class="convo-line stale">…</div>' : '');
-    const end = c.ended ? '<div class="convo-end">— end of role play · ' + convoClock() + ' —</div>' : '';
-    answerBody.innerHTML = '<div class="convo">' + who + you + body + end + '</div>';
+    showingTranscript = false;   // (a transcript opened over the role play gives way at its next update)
+    const f = c.inFlight, ln = c.line;
+    const coming = !!f && !f.shown && !f.kept && lineState(ln, Date.now()) !== 'reading';   // an answer on its way: the line it will replace dims (never while that line is being read)
+    const who = '<div class="convo-who">' + esc(convoWho(c)) + '</div>';
+    const you = c.lastUser ? '<div class="convo-you">Heard: ' + esc(c.lastUser) + '</div>' : '';
+    const body = ln && ln.tok.length
+      ? '<div class="convo-line' + (coming ? ' stale' : '') + '">' + ln.tok.map((t) => '<span class="w">' + esc(t) + '</span>').join(' ') + (f && f.shown && !f.done ? '<span class="cursor" aria-hidden="true"></span>' : '') + '</div>'
+      : '<div class="convo-line stale">…</div>';
+    const end = c.ended || c.closing ? '<div class="convo-end">— end of role play · ' + convoClock() + ' —</div>' : '';
+    // the card's briefing stays below, small: each label on a line of its own, its closing cue (which has done its work) left out
+    const brief = c.briefText ? '<div class="convo-brief">' + renderAnswer(c.briefText.replace(/\n+[ \t]*[*_][^*_\n]+[*_][ \t]*$/, '').replace(/\n(?=\*\*[^*\n]+\*\*)/g, '\n\n'), false) + '</div>' : '';
+    answerBody.innerHTML = '<div class="convo">' + who + you + body + '<div class="convo-note" hidden></div>' + end + brief + '</div>';
     answerBody.classList.remove('stale');
+    c.els = [...answerBody.querySelectorAll('.convo-line .w')]; c.scrolled = -1;
+    paintLine(c); convoNote(c);
     const ms = c.firstWordMs.length ? ' · first word ' + (c.firstWordMs[c.firstWordMs.length - 1] / 1000).toFixed(1) + ' s' : '';
-    answerMeta.textContent = 'Role play · ' + c.role + ' · turn ' + c.turns + ms + ' · ' + (S.convoEffort || 'low') + ' effort';
+    answerMeta.textContent = 'Role play · ' + c.role + ' · turn ' + c.turns + ms + ' · ' + (S.convoEffort || 'low') + ' effort' + (c.frame && c.frame.roleLook ? ' · ' + c.frame.roleLook : '');   // (how the card was recognised stays readable in a screenshot)
     copyBtn.hidden = false; $('readBtn').hidden = true;
   }
+  const convoWho = (c) => c.role + ' · role play ' + convoClock() + (c.ended ? ' · ended' : c.closing ? ' · closing' : '');
+  // the status line while it runs
+  function convoStatus() {
+    const c = convo, f = c.inFlight, ln = c.line, st = lineState(ln, Date.now());
+    const what = c.closing ? 'the closing line'
+      : f && f.kept ? 'the next line waits until this one is read'
+      : st === 'reading' ? 'reading ' + ln.pos + '/' + ln.norm.length + ' — the line stays'
+      : f ? (f.cont ? 'no answer heard — the next line is coming' : 'replying')
+      : c.pending ? 'heard, waiting for the pause'
+      : !c.startedAt ? 'ready — it has started by itself' : 'listening';
+    return 'Role play ' + convoClock() + ' · ' + c.role + ' · ' + what + ' · another card switches by itself';
+  }
   function convoTranscript(c) {
-    const you = c.counterpart.replace(/ \(.*\)$/, '');
-    return c.history.map((h) => ({ role: h.role, text: h.text.replace(OPENER_RE, '') })).filter((h) => h.text).map((h) => (h.role === 'user' ? 'You (' + you + ')' : c.role) + ': ' + h.text).join('\n');
+    const other = c.counterpart.replace(/ \(.*\)$/, '');
+    return c.history.filter((h) => h.text && !isCue(h.text)).map((h) => (h.role === 'user' ? 'Heard (' + other + ')' : c.role) + ': ' + h.text).join('\n');
   }
   function endConvo(reason) {
     const c = convo; if (!c || c.ended) return;
     c.ended = true;
-    clearTimeout(c.timer); c.timer = 0;
-    if (c.inFlight) { const f = c.inFlight; c.inFlight = null; if (f.done && f.text) { c.history.push({ role: 'user', text: f.userText }); c.history.push({ role: 'assistant', text: f.text.replace(/\s*\[End of role play\]\s*$/i, '').trim() }); c.turns++; } else { try { f.ctrl.abort(); } catch (e) {} } }
-    // the dialogue is kept with the storyline (so it reaches the Drive .txt) like any other note
+    clearTimeout(c.timer); c.timer = 0; clearInterval(c.ticker); c.ticker = 0; c.switchTo = null;
+    if (c.inFlight) { const f = c.inFlight; c.inFlight = null; if (f.done && f.shown && lineText(f.text)) { c.history.push({ role: 'user', text: f.userText }); c.history.push({ role: 'assistant', text: lineText(f.text) }); c.turns++; } else { try { f.ctrl.abort(); } catch (e) {} } }
+    convoCloseLine(c, lineState(c.line, Date.now()));
+    if (c.turns >= 4 && !c.reads && S.convoReader !== false) { S.convoReader = false; saveSettings(); }   // a whole role play and no line read out: the lines are read silently here
+    // the dialogue is kept with the storyline (so it reaches the Drive .txt) like any other note — once somebody spoke
     const target = (listening && story) ? story : (stories.length ? stories[stories.length - 1] : null);
-    if (target && c.history.length > 1) {
+    if (target && c.startedAt && c.history.length > 1) {
       const note = { id: 'rp_' + Date.now().toString(36), at: c.startedAt, tag: 'RP-' + String((target.visuals || []).length + 1).padStart(3, '0'), question: '',
-        caption: 'Role play as the ' + c.role + ' (' + convoClock() + ', ' + c.turns + ' turns)', sig: '', text: ('Role play — Claude as the ' + c.role + ', you as ' + c.counterpart.replace(/ \(.*\)$/, '') + ' · ' + convoClock() + '\n\n' + convoTranscript(c)).slice(0, 6000), rv: 1 };
+        caption: 'Role play as the ' + c.role + ' (' + convoClock() + ', ' + c.turns + ' turns)', sig: '', text: ('Role play — the ' + c.role + '\'s lines by Claude; heard: ' + c.counterpart.replace(/ \(.*\)$/, '') + ' · ' + convoClock() + '\n\n' + convoTranscript(c)).slice(0, 6000), rv: 1 };
       target.visuals = (target.visuals || []).concat([note]);
       if (target === story) saveDraft(); else { target.updatedAt = Date.now(); saveStories(); scheduleSync(); }
     }
-    renderConvo(false);
-    // the camera loop resumes; the card's briefing stays locked, so "I'm ready" starts it again and another card brings a new one
-    setStatus('armed', 'Role play ended (' + reason + ') · ' + convoClock() + ' · ' + c.turns + ' turns · say "I\'m ready" for another go, or show another card');
+    renderConvo();
+    // the card's briefing stays locked: another card (or task) brings the next role play by itself; "I'm ready" starts this one again
+    setStatus('armed', 'Role play ended (' + reason + ') · ' + convoClock() + ' · ' + c.turns + ' turns · another card starts the next one by itself — "I\'m ready" for another go at this one');
   }
   async function roleCardCheck(frame, lockedFrame) {
     const ask = 'a SPEAKING role-play card: a card or page that gives a SETTING, names a role for the reader to play in a conversation (for example DOCTOR, ' +
@@ -2908,7 +3296,8 @@
           : 'SAME — if it shows the same role-play card as the first (same role, same tasks), merely moved, tilted, cropped, lit or photographed differently;\n' +
             writeLine + ';\n' + notesLine + ';\n') +
         tabsLine + ';\n' +
-        'NEW | <the role, one or two words> | <the setting> | <the first ten words of the first task> — if it shows a ' + (taskLock || tabsLock ? '' : 'DIFFERENT, ') + 'legible ' + ask + ';\n' +
+        'NEW | <the role, one or two words> | <the setting> | <the first ten words of the first task> — if it shows a ' + (taskLock || tabsLock ? '' : 'DIFFERENT, ') + 'legible ' + ask +
+          (taskLock || tabsLock ? '' : ' (a different ROLE — the doctor\'s card after the patient\'s, even for the same scenario — or a different scenario)') + ';\n' +
         choiceLine + ';\n' +
         'OTHER — if it shows something else that asks for an answer: an open question, a problem to work, an exercise, a page of text to read;\n' +
         'NONE — if it shows nothing to answer (a desk, a hand, a wall, a blur, the back of a page, or a page too blurred or cut off to read).\n' + notCard } ]
@@ -3009,10 +3398,24 @@
       : r.tabs ? 'tabbed sources' : r.choice ? 'a question with options'
       : r.same ? (roleLock && roleLock.kind === 'task' ? 'same task' : 'same card')
       : r.more ? 'more of the same task' : r.newTask ? 'a different writing task' : r.other ? 'a different task' : 'no role card seen';   // shown in the meta line
-    // a new answer waits while you talk (the held snap runs once the quiet spell is over); collecting goes on
-    const go = (f, isRole) => { if (!speechHeld(source)) snapProceed(f, source, isRole); };
+    // ANOTHER CARD OR TASK DURING A ROLE PLAY ends it — by itself, nothing to tap or say: the dialogue is saved and the
+    // new task taken at once. Only a line being read out at that very moment is finished first (convoTick comes back here).
+    const moveOn = !!r && !!(r.card || r.tabs || r.choice || r.write || r.newTask || r.other);
+    if (convoActive() && moveOn) {
+      if (lineState(convo.line, Date.now()) === 'reading') {
+        convo.switchTo = () => { if (running) decideRole(frame, source, r); };
+        skippedSince = frameNo; setStatus('armed', 'Another task is in view — it follows when this line has been read');
+        return;
+      }
+      endConvo(r.card ? 'another card in view' : 'another task in view');
+    }
+    // A new answer waits while you talk (the held snap runs once the quiet spell is over); collecting goes on. A
+    // SPEAKING task is the exception: a role card is taken at once, talk or no talk — its talk is the task — and so is
+    // whatever follows one (only "Lens, hold" keeps it back).
+    const speaking = !!(roleLock && roleLock.kind === 'role');
+    const go = (f, isRole) => { if (isRole || speaking) f.atOnce = true; if ((f.atOnce && !heldByVoice) || !speechHeld(source)) snapProceed(f, source, isRole); };
     if (r && r.tabs) { roleRelook = null; tabsSeen(frame, r.tabs, source); return; }   // a question over tabbed sources: the tab is collected; answered once every tab is in hand
-    if (r && r.card) { roleRelook = null; frame.role = r.card; go(frame, true); return; }   // a (new) role card: its briefing
+    if (r && r.card) { roleRelook = null; frame.role = r.card; go(frame, true); return; }   // a (new) role card: its briefing, and its role play by itself
     if (r && r.notes) { roleRelook = null; collectPage(frame, r.notes, source); return; }   // a page of case notes: collected, nothing else changes
     // a question with options (any subject): the usual answer, shown big in the panel whatever its wording; any locked text has had its turn
     if (r && r.choice) { roleRelook = null; frame.choice = true; if (roleLock) { roleLock = null; roleKept = null; } go(frame, false); return; }
@@ -3026,7 +3429,7 @@
         if (roleLock.kind === 'task') { roleLock = null; go(frame, false); } else { frame.role = roleLock.card; go(frame, true); }
         return;
       }
-      roleKept = frame; skippedSince = frameNo; setStatus(active.length ? 'thinking' : 'armed', 'Keeping ' + lockName()); return;
+      roleKept = frame; skippedSince = frameNo; if (!convoActive()) setStatus(active.length ? 'thinking' : 'armed', 'Keeping ' + lockName()); return;
     }
     // more of the same writing task (its case notes, say): the page is gathered and the piece written again once the
     // pages stop coming — the text on screen stays until the new one is ready
@@ -3038,7 +3441,7 @@
     }
     // a different task in view (a question, a multiple-choice item): the locked text has had its turn
     if (r && r.other && roleLock) { roleLock = null; roleKept = null; go(frame, false); return; }
-    if (roleLock) { roleKept = frame; skippedSince = frameNo; if (!active.length) setStatus('armed', 'Keeping ' + lockName() + ' — show another task to change it'); return; }
+    if (roleLock) { roleKept = frame; skippedSince = frameNo; if (!active.length && !convoActive()) setStatus('armed', 'Keeping ' + lockName() + ' — show another task to change it'); return; }
     if (r && r.none && frame.sig) roleRelook = { sig: frame.sig, at: Date.now(), n: 0 };
     go(frame, false);   // not a role card, nothing locked: the usual answer
   }
@@ -3123,8 +3526,8 @@
     roleCheckBusy = true; roleRelook.n += 1; roleRelook.at = Date.now();
     roleCardCheck(frame, null).then((r) => {
       if (!(r && r.card) || (!running && source !== 'button')) return;
-      if (speechHeld(source)) return;   // nothing new while you talk
-      roleRelook = null; frame.role = r.card; snapProceed(frame, source, true);
+      if (heldByVoice) { speechHeld(source); return; }   // only "Lens, hold" keeps a speaking task back
+      roleRelook = null; frame.role = r.card; frame.atOnce = true; snapProceed(frame, source, true);
     })
       .catch(() => {}).finally(() => { roleCheckBusy = false; });
   }
@@ -3470,8 +3873,9 @@
         answerBody.classList.remove('stale'); if (shownMeta) answerMeta.textContent = shownMeta;
         req.keptNote = `${req.frame.tag}: nothing to read · keeping the ${verdictOf(splitAnswer(lastGoodText), shownFrame && shownFrame.choice) ? 'answer' : 'text'}`;
         setStatus(running ? 'done' : 'idle', req.keptNote);
-      } else if (!req.frame.question && (holdingForSpeech() || (a.frames === 'new' && readingUnderWay()))) {
+      } else if (!req.frame.question && ((holdingForSpeech() && !(req.frame.atOnce && !heldByVoice)) || (a.frames === 'new' && readingUnderWay()))) {
         // a camera text that arrives while you speak, or a new subject while the current text is still being read, waits
+        // (not a speaking task's, nor what follows one: decideRole)
         heldReq = req; setStatus('armed', `Text for ${req.frame.tag} ready · shown ${a.frames === 'new' && readingUnderWay() ? 'when the current text has played through' : 'when you pause'}`);
       } else {
         // nothing to read and nothing on screen yet, with a screen larger than the view in front of the camera: the
@@ -3514,6 +3918,8 @@
       else if (reader.open && reader.streamId === req.id) { growReader(body || req.text); reader.streamId = 0; readerTitle.textContent = head || req.frame.tag; readerSrc.textContent = sourceLabel(from); if (!autoTimer && !voiceHold) startAuto(); }
       else { openReader(body || req.text, head || req.frame.tag, { force: true, from }); startAuto(); }
     }
+    // a role card's briefing is on screen: its role play STARTS BY ITSELF — nothing to say, nothing to tap
+    if (req.scene && S.roleAuto !== false && !S.answersOnly && running && roleLock && roleLock.kind === 'role' && roleLock.reqId === req.id && roleLock.text) startConvo();
   }
   // The answer panel in front for a verdict: the feed (if one is open over it) is closed, the panel opened.
   function showVerdictPanel() {
@@ -3525,7 +3931,7 @@
   let streamTimer = null;
   function streamToPanel(req) {
     if (req !== current || req.endedAt || !req.frame.b64) return;
-    if (!reader.streamId && !req.frame.question && holdingForSpeech()) return;   // held until the quiet spell
+    if (!reader.streamId && !req.frame.question && holdingForSpeech() && !(req.frame.atOnce && !heldByVoice)) return;   // held until the quiet spell (a speaking task is not)
     if (streamTimer) return;
     streamTimer = setTimeout(() => {
       streamTimer = null;
@@ -3610,7 +4016,7 @@
     } else if (noticeHolding()) {
       // a short notice just set ("Moving on", "Keeping the Patient briefing", "Case notes collected …") stays readable for a moment
     } else if (convoActive()) {
-      setStatus('streaming', 'Role play ' + convoClock() + ' · you are ' + convo.counterpart.replace(/ \(.*\)$/, '') + ' · Claude is the ' + convo.role + (convo.inFlight ? ' · replying' : convo.pending ? ' · heard, waiting for your pause' : ' · listening') + ' · "Lens, next" ends it');
+      setStatus('streaming', convoStatus());
     } else if (running && statusEl.dataset.kind === 'done' && current) {
       setStatus('done', `${current.keptNote || 'Answered ' + current.frame.tag} · next in ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))}s` + taskNote());
     } else if (running && listening && story && !awaitingQuestion) {
@@ -3890,7 +4296,7 @@
     closeSheet();
     // Role-play cards switched on or off: the picture in view gets a fresh look — not kept as "the same picture"
     // because the camera did not move — and any locked role lines are let go.
-    if ((S.roleAuto !== false) !== prevRole) { roleLock = null; roleRelook = null; clearMaterial(); lastSentFrame = null; shownFrame = null; nothingFrame = null; }
+    if ((S.roleAuto !== false) !== prevRole) { if (convoActive()) endConvo('the setting was switched'); roleLock = null; roleRelook = null; clearMaterial(); lastSentFrame = null; shownFrame = null; nothingFrame = null; }
     if (running && S.interval !== prevInterval) reschedule();
     if (running && (S.facing !== prevFacing || S.deviceId !== prevDevice)) openCamera().catch((err) => showBanner(err.message));
     if (running) { if (S.keepAwake) keepAwake(); else releaseWake(); }
@@ -4516,16 +4922,21 @@
   function handleUtterance(text) {
     if (!story) return;
     const cmd = parseCommand(text);
-    // the live role play: "I'm ready" starts it from a briefing; while it runs, everything said is a turn
+    // the live role play starts by itself with the card's briefing; "I'm ready" starts ANOTHER go at a card whose role
+    // play is over. While it runs, what is said either reads the line on screen or is the other party's turn (convoSaid).
     if (!cmd && roleLock && roleLock.kind === 'role' && roleLock.text && !convoActive() && READY_RE.test(text)) { story.finals.push({ t: Math.round((Date.now() - story.startedAt) / 1000), text }); saveDraft(); startConvo(); return; }
     if (convoActive()) {
       if (cmd && (cmd.kind === 'next' || cmd.kind === 'endplay')) { endConvo('ended by you'); heldByVoice = false; lastSpokenAt = 0; return; }   // the camera looks again at once
       if (cmd && cmd.kind === 'stop') { if (running) stop(); else stopStory(true); return; }
       if (cmd && cmd.kind === 'question') { sendQuestion(cmd.text); return; }   // a question for Claude itself ends the role play and is answered
-      if (!cmd) { story.finals.push({ t: Math.round((Date.now() - story.startedAt) / 1000), text }); saveDraft(); convoHeard(text); return; }
+      if (!cmd) {
+        story.finals.push({ t: Math.round((Date.now() - story.startedAt) / 1000), text }); saveDraft();
+        if (!convo.startedAt && READY_RE.test(text)) { setStatus('armed', 'The role play is already on — the first line is on screen'); return; }   // said from habit: it is not anybody's turn
+        convoSaid(text); return;
+      }
       return;   // the reader's own commands (hold, again, slower…) mean nothing here
     }
-    if (cmd && cmd.kind === 'ready') { if (roleLock && roleLock.kind === 'role' && roleLock.text) startConvo(); else showBanner('Show a role card first — then say "I\'m ready".', 'note'); return; }
+    if (cmd && cmd.kind === 'ready') { if (roleLock && roleLock.kind === 'role' && roleLock.text) startConvo(); else showBanner('Show a role card first — its role play starts by itself.', 'note'); return; }
     if (cmd && cmd.kind === 'endplay') return;
     if (cmd && cmd.kind === 'answer') {   // a question over tabs, with tabs still to tap: answered with the tabs in hand
       if (tabSet && tabSet.question && !tabSet.question.answered) tabsAnswer('voice');
@@ -5499,6 +5910,7 @@
     answersBtn.textContent = on ? 'Answers only' : 'Answers';
     if (on === was) return;
     saveSettings();
+    if (convoActive()) endConvo('the mode was switched');
     roleLock = null; roleRelook = null; clearMaterial(); lastSentFrame = null; shownFrame = null; nothingFrame = null;
     if (!quiet) setStatus(running ? 'armed' : 'idle', on ? 'Answers only: questions get their answer, nothing else' : 'Everything again: descriptions, documents, tasks');
   }

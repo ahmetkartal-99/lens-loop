@@ -52,7 +52,8 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
    three words past the last match; the worklet streams 100 ms chunks (`Int16Array(1600)`, both copies).
    **Nothing changes while you talk** (`holdingForSpeech`, `S.quietSec` = 25): no camera text is generated
    (`snap` holds, `heldSnap`) or shown (`finish` parks the answer in `heldReq`) until the quiet spell has
-   passed; your own spoken questions show at once. By voice: "Lens, hold" (`heldByVoice`) keeps the text until
+   passed; your own spoken questions show at once. (One exception: a SPEAKING task — a role card, and what follows
+   one — is taken at once however much is being said; its talk is the task. See 13b.) By voice: "Lens, hold" (`heldByVoice`) keeps the text until
    "Lens, next" (which also skips the quiet spell); "Lens, again / slower / faster / pause / play" drive the panel.
    Every answer, photo or not, becomes a note in its storyline; the Drive `.txt` lists them in full.
    **Documents page by page** (`docFrames`, `docFramesFor`, `rememberFrame`/`forgetFrame`): the frames of the last
@@ -225,41 +226,115 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     letter, a description) keeps the feed. `test/verdict.test.js` fixes the boundary, `role-cards.e2e.js` steps 7
     and 3e check the rendered panel.
 13a. **Status notices hold.** `setStatus` stamps `statusAt`; the 250 ms ticker leaves a fresh `armed` notice alone
-    for `NOTICE_HOLD_MS` = 2.5 s (`noticeHolding`), so "Moving on", "Keeping the Patient briefing", "Case notes
+    for `NOTICE_HOLD_MS` = 2.5 s (`noticeHolding`), so "Moving on", "Keeping the Patient role play", "Case notes
     collected (2 pages)" are readable instead of being overwritten by the session line on the next tick.
-13b. **The live role play** (the author's spec, replacing the read-aloud monologue): a speaking role card brings a
-    BRIEFING — `SCENE_SYSTEM_RULES`/`SCENE_PROMPT` and `SYSTEM_RULES` rule (1) both ask for it — "ANSWER: title",
-    "ROLE: <the role on the card, which CLAUDE plays>", then markdown with exactly **Setting:** / **Your role:** (the
-    part the USER plays: the doctor or nurse for a patient's, relative's or carer's card, the patient for a doctor's)
-    / **Background:** / **Tasks:** (four or five bullets) and the cue *Say "I'm ready" to begin — I will be the
-    <role>.* It is shown in the answer panel like a verdict (never the feed), locked like any role lock, and runs at
-    `S.convoEffort` (default `low`, streamed) so it is on screen within seconds; `_…_` renders as italics too.
-    **"I'm ready"** (plain, `READY_RE` in `handleUtterance`: "I'm ready", "ready", "let's start", "start the role
-    play"; or "Lens, I'm ready" → `parseCommand` kind `ready`) with a role lock whose text is in → `startConvo()`:
-    Claude becomes the card's role (`convoRules(c)`: in character, 1–3 sentences a turn, asks for information, raises
-    two or three of the card's worries one at a time, works through the tasks, never feedback, never narration; the
-    briefing and `S.sceneCharacter` voice notes in the cached system block), the user is `counterpartOf(role)`. Every
-    final transcript while `convoActive()` is a turn (`convoHeard`), recorded in the storyline too. **No waiting on
-    the pause**: a transcribed sentence goes out AT ONCE as a PROVISIONAL request (`convoSend` → `convoRequest`, the
-    reply kept back from the panel), and the pause `S.convoPause` (default 0.6 s on top of ElevenLabs' own 0.8 s
-    silence commit; `convoSchedule` → `convoPauseOver`) only decides whether a further sentence folds in (abort,
-    resend both: `convoHeard`) or the request is committed (its reply shows, `convoSettle` adds the turn to
-    `convo.history`); words said while a committed reply is still coming wait and go as the next turn (`pending`);
-    partial transcripts with new words restart the pause (`convoInterim`), empty/repeated ones (keepalives) do not.
-    Turns: `max_tokens` 400, streamed at `S.convoEffort` (`low` → first words in about a second; the Settings hint says
-    plainly a reply cannot arrive before the model produced it), messages = the card photo (cache-marked) + a
-    standing "I am the <role>" + the dialogue + the user's words with a bracketed clock note (`convoMessages`:
-    "[Elapsed m:ss of about N minutes.]", "nearly up" from N−1 min, "final exchange … end with [End of role play]"
-    from N min, N = `S.convoMinutes`, default 5); "[End of role play]" in a reply, N+1.5 min, "Lens, next", "Lens, end
-    the role play", a spoken "Lens, …" question, Stop or Listen stop end it (`endConvo`): the dialogue is saved into
-    the storyline as a visual note `rp_…` (transcript "You (the doctor or nurse): … / Patient: …", no clock notes), the
-    briefing's lock STAYS so "I'm ready" starts another go and a different card brings a new briefing. Meanwhile
-    `snap()` returns at once (the camera waits), the status line reads "Role play m:ss · you are … · Claude is the …",
-    the panel shows `.convo-who` / `.convo-you` (the user's last words) / `.convo-line` (30 px, the reply as it
-    streams) / `.convo-end`, the meta line the turn, the first word's delay and the effort. `test/convo.test.js` fixes
-    the rules, counterparts, messages, clock and the spoken ways in and out; `role-cards.e2e.js` part 5 runs a whole
-    role play against the fake endpoint (eager send, fold-in, waiting words, the model's end, a second go, "Lens, next",
-    the saved transcript, the camera waiting and resuming).
+13b. **The live role play** (the author's spec; Dec 26: "make sure my current paragraph I should read from stays on
+    until I am done reading it from my screen 100% … recognize different tasks (eg switching between being a patient
+    and a doctor) when given automatically without me needing to tap on the phone to stop recording or whatever …
+    start the role play without me needing to say 'I am ready' literally"). A speaking role card brings a BRIEFING —
+    `SCENE_SYSTEM_RULES`/`SCENE_PROMPT` and `SYSTEM_RULES` rule (1) both ask for it — "ANSWER: title", "ROLE: <the
+    role on the card, whose lines CLAUDE writes>", then markdown with exactly **Setting:** / **Talking to:** (the
+    other party: the doctor or nurse for a patient's, relative's or carer's card, the patient for a doctor's) /
+    **Background:** / **Tasks:** (four or five bullets) and the cue *The role play starts by itself — the <role>'s
+    lines follow, one at a time.* It is shown in the answer panel like a verdict (never the feed), locked like any
+    role lock, and runs at `S.convoEffort` (default `low`, streamed) so it is on screen within seconds.
+    **It STARTS BY ITSELF** — nothing to say, nothing to tap: `startConvo()` from `displayAnswer` the moment the
+    briefing is on screen (and from `snapProceed` when the briefing came from memory; only while `running`, never in
+    Answers only). The opening line is asked for with `START_CUE(role)` ("[The role play begins. Open the
+    conversation with your first line as the <role> …]"); the clock (`convo.startedAt`, `convoBegin`) starts with the
+    first words heard, not with the card, so preparing costs no time. "I'm ready" (plain `READY_RE`, or "Lens, I'm
+    ready") starts ANOTHER go at a card whose role play is over; said from habit while one is on and nothing else
+    was said yet, it is nobody's turn.
+    **The lines are there to be read out, and a line STAYS until it has been read to its end.** Claude writes the
+    lines of the card's role (`convoRules(c)`: in character, 1–3 sentences a turn, asks for information, raises two
+    or three of the card's worries one at a time, works through the tasks, never feedback, never narration; told that
+    each reply is put on a phone screen and usually READ ALOUD, that the user's turn is what the microphone heard
+    from the other party, and what the app's two bracketed cues mean; the briefing and `S.sceneCharacter` voice notes
+    in the cached system block); the other party is `counterpartOf(role)`. Every partial transcript and every
+    finished stretch of speech is laid against the line on screen (`convoInterim` / `convoSaid` → `convoRead` →
+    `readAlong(line, base, heard, mode)`: a local alignment, a word in common +2, a misheard or missing word −1;
+    `sayWord`, `wordEq`) → null, or `'read'` (the stretch reads the line), `'split'` (it reads the line and says other
+    words before or after it: `before`/`after`), `'again'` (the line, read already, once more from its top). **Words
+    that read the line are nobody's turn**: they move the highlight (`paintLine`: `.w.read` faded, `.w.cur` underlined
+    in the accent colour; `convoScroll` keeps the word in view in the panel's own scroller) and nothing is sent — in
+    the build before, every sentence read out went to the model as the other party's words and its reply replaced
+    the paragraph in the middle of the reading. Only the rest is a turn (`convoHeard`). Partials move the place as
+    the words come; the finished stretch settles it (`ln.base`, `ln.hits`) and takes back what its first words
+    seemed to read when the stretch as a whole was somebody's own sentence. `lineState(ln, now)`: `'unread'` |
+    `'reading'` (begun — two words in their place — and a word of it heard within `READ_STALL_MS` 8 s; only
+    `READ_SOFT_MS` 2.5 s while no more than three words were heard or the reading broke off into other words,
+    `ln.soft`) | `'done'` (its last word heard + `READ_BEAT_MS` 0.7 s; or all but a word or two, then `READ_TAIL_MS`
+    2 s — the tail was said, not heard) | `'left'` (begun, then given up). **`convoShow`**: a reply takes the screen
+    only when the line there is not `'reading'`; otherwise it WAITS (`f.kept`; the note "the next line is ready — it
+    follows when this one has been read", the status "the next line waits until this one is read") until the line is
+    done or left (`convoTick`, five times a second); words the other party adds meanwhile fold into the waiting reply
+    as into a provisional one.
+    **Learned, not set — are the lines read out here?** (`S.convoReader`, `c.proof`, `convoKnown`, `convoReadOut`.) A
+    line of six words or more read out plainly to its end is proof for the role play (`convoCloseLine`); two are
+    remembered on the phone (`S.convoReader = true`); a whole role play of four turns with no line read out says the
+    opposite (`false`: the lines are read silently and answered in one's own words — everything said is then a turn
+    exactly as before, `readAlong`'s `'strict'` mode asking for a plain run of five words). Known (`'known'` mode):
+    what falls into place is the reading going on, however the engine heard it — in mid-line the run may start
+    further on, a short breath may hold one clear word (an in-order fallback, the longest common subsequence over the
+    words that come next, when no run holds); a line not yet begun is begun at its top. Not yet known: a reading
+    that stops short of the line's end is taken ON TRUST (`c.loose`; `READ_TRUST_MS` 6 s when it was word for word
+    from where the reading stood, else `READ_SOFT_MS`): read on and it stands; if not, the stretch was somebody's own
+    sentence — the line's opening words reflected back, "So you've been coughing for two weeks" — and goes as their
+    turn, whole, the line unread again (`convoLoose`); the line's words INSIDE a sentence (words before and after)
+    are never a reading. Read out (`convoReadOut`), a line never begun before the other party spoke again was never
+    said: `convoUnsaid` takes it (and the cue that asked for it) out of the dialogue and joins their words to the ones
+    it had answered.
+    **Nobody answers: the next line follows by itself** (`convoCarryOnDue` / `convoCarryOn`, `CARRY_CUE` "[No reply
+    was heard. Carry on yourself …]"): the line read and `CARRY_SOLO_MS` 1.2 s of silence when nobody else was heard
+    over the last two lines (`c.otherLine`), `CARRY_DUO_MS` 6 s when the other party has been answering; once a line
+    fetched this way was itself read out (`c.soloRun`), the next is fetched while the current one is being read (past
+    60 %) and shows `CARRY_SHOW_MS` 0.8 s into the silence after it; a line given up past its middle, after
+    `CARRY_LEFT_MS` 12 s of nothing at all; never for a line nobody began to read; a partial of other words lets a
+    line fetched for the silence go.
+    **No waiting on the pause**: a transcribed sentence of the other party goes out AT ONCE as a PROVISIONAL request
+    (`convoSend` → `convoRequest`, the reply kept back from the panel), and the pause `S.convoPause` (default 0.6 s on
+    top of ElevenLabs' own 0.8 s silence commit; `convoSchedule` → `convoPauseOver`) only decides whether a further
+    sentence folds in (abort, resend both: `convoHeard`) or the request is committed (its reply may take the screen,
+    `convoSettle` adds the turn to `convo.history`); words said while a reply is already coming onto the screen wait
+    and go as the next turn (`pending`); partial transcripts with new words restart the pause, empty/repeated ones
+    (keepalives) do not. Turns: `max_tokens` 400, streamed at `S.convoEffort` (`low` → first words in about a second;
+    the Settings hint says plainly a reply cannot arrive before the model produced it), through `claudeFetch`;
+    messages = the card photo (cache-marked) + a standing "I am the <role>" + the dialogue + the words heard with a
+    bracketed clock note (`convoMessages`: "[Elapsed m:ss of about N minutes.]", "nearly up" from N−1 min, "final
+    exchange … end with [End of role play]" from N min, N = `S.convoMinutes`, default 5).
+    **Another card or task in the middle of a role play switches by itself** (`snap()` no longer stands down during
+    one; the paired quick look runs as for any locked text, `roleKept` keeping a still picture from being looked at
+    twice): `decideRole` ends the role play (`endConvo('another card in view' | 'another task in view')`, the dialogue
+    saved) and takes the new card (its briefing, its role play) or task (a question, tabs, a writing task) at once —
+    only a line being read out at that very moment is finished first (`convo.switchTo`, "Another task is in view — it
+    follows when this line has been read"). **The 25-second speech hold does not apply to a speaking task**: a role
+    card, and whatever follows one, is asked for and shown at once however much is being said (`frame.atOnce` in
+    `decideRole`'s `go`, `finish`, `streamToPanel`, `roleRelookGo`; only "Lens, hold" keeps it back), and a role card
+    does not queue behind the answer to an earlier picture (`snapProceed` lets that answer go).
+    **The end**: "[End of role play]" in a reply → `c.closing`: the closing line stays to be read (the end is noted
+    under it; `CLOSE_WAIT_MS` 9 s to begin reading it) and the role play is over once it was read (`convoTick` →
+    `endConvo('finished')`); N+1.5 min; "Lens, next", "Lens, end the role play", a spoken "Lens, …" question, the
+    Answers button, Stop or Listen stop end it at once. `endConvo`: once somebody spoke, the dialogue is saved into
+    the storyline as a visual note `rp_…` ("Role play — the Patient's lines by Claude; heard: the doctor or nurse ·
+    m:ss", then "Heard (the doctor or nurse): … / Patient: …" — no clock notes, no cues, no line that was never
+    said); the card's lock STAYS, so the same card in view changes nothing, "I'm ready" starts another go and a
+    different card brings its own. The status line reads `convoStatus()` ("Role play m:ss · Patient · reading 9/15 —
+    the line stays | the next line waits until this one is read | replying | listening | ready — it has started by
+    itself · another card switches by itself"); the panel shows `.convo-who` (the role and the clock, ticking) /
+    `.convo-you` ("Heard: …") / `.convo-line` (30 px, the words as `.w` spans, the reply as it streams) /
+    `.convo-note` / `.convo-end` / `.convo-brief` (the card's briefing below, in small print, each label on its own
+    line, its cue left out); the meta line the turn, the first word's delay, the effort and how the card was
+    recognised (`frame.roleLook`). `test/readalong.test.js` fixes the read-along (which words read the line, in
+    every mode; reflected words; short lines; 400 readings through a noisy engine; the other party's answers never
+    taken for a reading; the line's states), `test/convo.test.js` the rules, counterparts, messages, clock, cues,
+    the transcript, when the next line follows by itself, which line was never said and the spoken ways in and out;
+    `role-cards.e2e.js` part 5 runs a whole role play in which nobody reads the lines out (the start by itself, eager
+    send, fold-in, waiting words, the model's close, another card, "Lens, next", "I'm ready" for another go, the
+    saved transcript, the camera looking on); `test/role-play.e2e.js` runs the three ways it is used — A two people,
+    the lines read out (reading never a turn, the line kept while the next waits, the unread line dropped, the
+    Doctor card and a question taken in mid-play with the 25-second hold in force); B alone (the next line by
+    itself, fetched ahead, the closing line kept until read); C the lines not read out (reflected words are the
+    speaker's own turn).
 14. **The screen in the frame, whatever the angle** (the author's spec: "regardless of how acute the angle … it should
     always read the entire screen"). Every capture (`captureFrame`) finds the bright rectangle of the laptop screen
     (or page) in a 192-px grey copy of the sensor frame — `screenQuad`: Otsu's split between the room and the screen,
@@ -518,8 +593,8 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     "Lens, answer".
 13. **Tasks: role-play cards and writing tasks** — automatic, nothing to switch on (`S.roleAuto`, default on;
     `S.sceneCharacter` = optional voice notes). The author's spec: a SPEAKING role-play card (a SETTING, a role —
-    DOCTOR, PATIENT, CARER… — and a TASK list) brings its briefing and then a live role play (13b; the role answer's
-    text, `roleLock.text`, is the briefing); a WRITING task ("Writing Task: write a letter of referral…", with case notes on
+    DOCTOR, PATIENT, CARER… — and a TASK list) brings its briefing and its live role play, which starts by itself (13b;
+    the role answer's text, `roleLock.text`, is the briefing); a WRITING task ("Writing Task: write a letter of referral…", with case notes on
     the pages before) gets the finished piece itself (`SYSTEM_RULES` rule (2): format and length as asked, facts from
     the case notes among the earlier frames; reply header `TASK: <name>`, `splitAnswer(...).task`); and either stays
     on screen EXACTLY AS IT IS until a DIFFERENT task appears, whatever else the camera sees. The lock has a `kind`
@@ -541,7 +616,8 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     `decideRole`: a (new) card → a focused request (`frame.role` → `send` with `scene`: ONE card, no earlier frames, no
     "FRAMES:" line, `buildSystem(prefer, true)` = only `SCENE_SYSTEM_RULES` + voice notes, the role named in the
     prompt) and `roleLock` from the moment it is asked; `OTHER` with a lock (a question, a problem, a multiple-choice
-    item — a different task) → the lock lets go and the usual answer follows; `SAME`/`NONE` with a lock → nothing changes, no full request
+    item — a different task) → the lock lets go and the usual answer follows (a role play running is ended first, and
+    a speaking task or what follows one never waits for the speech hold: 13b); `SAME`/`NONE` with a lock → nothing changes, no full request
     (`roleKept` keeps a still desk from being looked at on every tick); `NONE` without a lock → the usual answer, and
     `roleRelook` looks at that picture twice more, ≥4 s apart (a card first caught out of focus). The prompts forbid
     describing or reading the card back. **The full model is a detector too**: `SYSTEM_RULES` ends with the role-card
@@ -561,7 +637,10 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
 - `node --check` on the script body, then `node test/live-prompt.test.js` (prompt assembly, no browser) and
   `node test/role-parse.test.js` (the role-card verdict read however a model writes it), `node test/verdict.test.js`
   (which answers are shown big in the panel, which go to the feed), `node test/convo.test.js` (the live role
-  play's rules, who plays whom, the clock, "I'm ready" / "Lens, next"), `node test/screen.test.js` (the screen
+  play's rules, who plays whom, the clock, the app's cues, when the next line follows by itself, which line was
+  never said, "I'm ready" for another go / "Lens, next"), `node test/readalong.test.js` (the read-along behind the
+  role play's lines: which words read the line on screen and which are the other party's, reflected words, short
+  lines, 400 readings through a noisy engine, when a line is begun, read to its end or given up), `node test/screen.test.js` (the screen
   finder's geometry: corners however the screen is turned, cut edges, a window behind, a lamp beside a far screen,
   a lit room, a page split by a dark bar, two shades of desk, the homography, the tiles), `node test/framing.test.js`
   (the live auto-zoom's one step: in, capped by the nearest edge; out; back; a screen larger than the view framed by
@@ -581,8 +660,12 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
   opened hours later: a silent renewal, retries on a backoff, a dead token in Google's real shape, and the banner only
   when a tap is truly needed), `node test/drive-vanished.e2e.js` (files deleted from Drive behind the app's back,
   against an in-memory Drive), `node test/role-cards.e2e.js` (desk → a role card caught blurred then legible → desk →
-  the same card → a different card → desk, against a controlled camera: the card's briefing appears, stays locked,
-  changes only for a different card; writing tasks over pages; and part 5, a whole live role play by voice),
+  the same card → a different card → desk, against a controlled camera: the card's briefing appears with its role
+  play started by itself, stays locked, changes only for a different card; writing tasks over pages; and part 5, a
+  whole live role play by voice in which the lines are answered, not read out), `node test/role-play.e2e.js` (the
+  role play as it is used: two people with the lines read out — reading never a turn, a line kept until it is read
+  while the next one waits, another card and a question taken in mid-play by themselves; alone — the next line by
+  itself; and the lines not read out — everything said a turn, reflected words included),
   `node test/screen.e2e.js` (a 2560×1440 canvas camera with a zoom range and an ultra-wide device: the desk as it
   is, a small screen zoomed in on live — step by step within seconds, the readout and the outline — an angled screen
   straightened with two tiles, a cut-off screen and the wide lens, a stuck lens, a role card locked and a zoom move

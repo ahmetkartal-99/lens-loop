@@ -2,7 +2,7 @@
 // The Answers button (ANSWERS ONLY): off, everything as usual — a desk is described, a role card brings its briefing;
 // on, questions get their answer and nothing else — the request carries the answers-only rules and prompt, a desk's
 // "nothing to read" keeps the answer on screen, a role card is left alone without a request, and a question with
-// options is answered; the setting survives a reload; off again, a role card brings its briefing once more. The real
+// options is answered; the setting survives a reload; off again, a role card brings its briefing (and its role play) once more. The real
 // page runs with a camera this test controls (a canvas with four scenes) and a fake Claude endpoint.
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -26,7 +26,8 @@ const textOf = (content) => content.filter((c) => c.type === 'text').map((c) => 
 const sysText = (sys) => Array.isArray(sys) ? sys.map((b) => b.text).join('\n') : String(sys || '');
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode = 1; } else console.log('ok:', m); };
 const CARD = 'CARD | Patient | Medical ward in a hospital | Explain that you are very worried about going home as you still';
-const BRIEF = 'ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** Medical ward in a hospital.\n**Your role:** the doctor on the ward round.\n**Background:** A 54-year-old admitted with pneumonia, told they can go home today; still weak.\n**Tasks:**\n- Say you are scared to go home\n- Ask what to look out for\n- Ask who to call\n- Ask about the medicines\n\n*Say "I\'m ready" to begin — I will be the Patient.*';
+const BRIEF = 'ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** Medical ward in a hospital.\n**Talking to:** the doctor on the ward round.\n**Background:** A 54-year-old admitted with pneumonia, told they can go home today; still weak.\n**Tasks:**\n- Say you are scared to go home\n- Ask what to look out for\n- Ask who to call\n- Ask about the medicines\n\n*The role play starts by itself — the Patient\'s lines follow, one at a time.*';
+const OPENER = 'Hello doctor. They said I can go home today, but I still feel so weak.';
 
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -64,7 +65,7 @@ const BRIEF = 'ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** M
     };
   });
   let scene = 'desk';
-  const main = [], looks = [];
+  const main = [], looks = [], turns = [];
   const fulfil = (route, opts) => route.fulfill(opts).catch(() => {});
   await page.route('https://api.anthropic.com/v1/messages', async (route) => {
     const body = JSON.parse(route.request().postData());
@@ -74,6 +75,7 @@ const BRIEF = 'ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** M
       const answer = /SAME or DIFFERENT/.test(ut) ? 'DIFFERENT' : scene === 'desk' ? 'NONE' : scene === 'card' ? CARD : 'CHOICE';
       return fulfil(route, { status: 200, contentType: 'application/json', body: JSON.stringify({ content: [{ type: 'text', text: answer }], usage: { input_tokens: 1500, output_tokens: 20 } }) });
     }
+    if (/You are playing the Patient in a spoken role-play practice/.test(st)) { turns.push(body.messages[body.messages.length - 1].content); return fulfil(route, { status: 200, contentType: 'text/event-stream', body: sse(OPENER) }); }   // the role play, which starts by itself
     const role = /preparing a spoken role-play practice/.test(st);
     const only = /ANSWERS ONLY/.test(st);
     main.push({ scene, role, only, prompt: ut, sys: st, at: Date.now() });
@@ -128,7 +130,8 @@ const BRIEF = 'ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** M
   assert((await btn()).on === 'false', '6. the button off again');
   await page.click('#startBtn');
   await page.waitForTimeout(9000);
-  assert(main.some((m) => m.role) && /Say "I'm ready"/.test(await shown()), '6. off: the role card brought its briefing (' + main.map((m) => m.scene + (m.role ? '/role' : '')).join() + ')');
+  assert(main.some((m) => m.role) && /still weak/.test(await shown()), '6. off: the role card brought its briefing (' + main.map((m) => m.scene + (m.role ? '/role' : '')).join() + ')');
+  assert(turns.length === 1 && /^\[The role play begins/.test(turns[0]) && (await shown()).includes(OPENER), '6. and its role play, by itself: the Patient\'s first line is on screen (' + turns.length + ' turn)');
   assert(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close(); server.close();
   console.log(process.exitCode ? 'ANSWERS FAILED' : 'ANSWERS PASSED');

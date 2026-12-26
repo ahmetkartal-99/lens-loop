@@ -1,10 +1,11 @@
 // Needs playwright. Run: node test/role-cards.e2e.js
 // Role-play cards, as the author specified: a card with a SETTING, a role (DOCTOR, PATIENT, CARER…) and a TASK list
-// brings its BRIEFING — setting, the part he plays, background, the task points — with nothing to switch on; the
-// briefing stays on screen exactly as it is until a DIFFERENT role card appears, whatever else the camera sees
-// meanwhile (the desk, the same card again); and "I'm ready" turns it into a live role play (part 5). The real page
-// runs with a camera this test controls (a canvas stream: desk / card 1 / card 2) and a fake Claude endpoint for
-// both the quick look (Haiku) and the full answers.
+// brings its BRIEFING — setting, who the role talks to, background, the task points — with nothing to switch on, and
+// its live role play STARTS BY ITSELF (the role's first line comes up above the briefing; parts 5 and
+// role-play.e2e.js); the card stays on screen until a DIFFERENT role card (or another task) appears, whatever else
+// the camera sees meanwhile (the desk, the same card again). The real page runs with a camera this test controls (a
+// canvas stream: desk / card 1 / card 2) and a fake Claude endpoint for the quick look (Haiku), the full answers
+// and the role play's turns.
 // Timeline: desk → card 1 (caught out of focus first, then legible on a second look) → desk → card 1 again → card 2 → desk.
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -33,10 +34,11 @@ const CARDS = {
   card2: { role: 'Doctor', line: 'CARD | Doctor | Medical ward in a hospital | Advise the patient about going home and arrange a follow-up chest' },
 };
 const BRIEFS = {
-  Patient: 'ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** Medical ward in a hospital.\n**Your role:** the doctor on the ward round.\n**Background:** A 54-year-old admitted with pneumonia, told they can go home today; still weak and scared to go home.\n**Tasks:**\n- Explain that you are very worried about going home\n- Ask what to look out for\n- Ask about the antibiotics\n- Agree to a follow-up\n\n*Say "I\'m ready" to begin — I will be the Patient.*',
-  Doctor: 'ANSWER: Discharge advice after pneumonia\nROLE: Doctor\n\n**Setting:** Medical ward in a hospital.\n**Your role:** the patient, 54, going home today after pneumonia.\n**Background:** Admitted five days ago; improving; discharge today with oral antibiotics.\n**Tasks:**\n- Advise the patient about going home\n- Explain what to look out for\n- Arrange a follow-up chest X-ray\n- Reassure about recovery\n\n*Say "I\'m ready" to begin — I will be the Doctor.*',
+  Patient: 'ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** Medical ward in a hospital.\n**Talking to:** the doctor on the ward round.\n**Background:** A 54-year-old admitted with pneumonia, told they can go home today; still weak and scared to go home.\n**Tasks:**\n- Explain that you are very worried about going home\n- Ask what to look out for\n- Ask about the antibiotics\n- Agree to a follow-up\n\n*The role play starts by itself — the Patient\'s lines follow, one at a time.*',
+  Doctor: 'ANSWER: Discharge advice after pneumonia\nROLE: Doctor\n\n**Setting:** Medical ward in a hospital.\n**Talking to:** the patient, 54, going home today after pneumonia.\n**Background:** Admitted five days ago; improving; discharge today with oral antibiotics.\n**Tasks:**\n- Advise the patient about going home\n- Explain what to look out for\n- Arrange a follow-up chest X-ray\n- Reassure about recovery\n\n*The role play starts by itself — the Doctor\'s lines follow, one at a time.*',
 };
 const LINES = BRIEFS;
+const OPENERS = { Patient: 'Hello doctor. They said I can go home today, but I still feel so weak.', Doctor: 'Good morning. I am Dr Lee — I hear you are going home today.' };
 const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to read.', card1: 'ANSWER: A blurred page\n\nA page of text, too blurred to read.' };
 
 (async () => {
@@ -75,7 +77,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
   DESCRIBE.mcq = 'ANSWER: Q1: C) Pneumonia\n\nThe findings fit a lobar pneumonia.';   // the question's label in front, as models write it
 
   let scene = 'desk', card1Looks = 0, lockedRole = '';
-  const main = [], roleBodies = [], looks = [];
+  const main = [], roleBodies = [], looks = [], turns1 = [];
   await page.route('https://api.anthropic.com/v1/messages', async (route) => {
     const body = JSON.parse(route.request().postData());
     const ut = textOf(body.messages[0].content);
@@ -92,6 +94,8 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: [{ type: 'text', text: answer }], usage: { input_tokens: 1500, output_tokens: 20 } }) });
     }
+    const turn = /You are playing the (\w+) in a spoken role-play practice/.exec(sysText(body.system));   // a turn of the role play (it starts by itself)
+    if (turn) { turns1.push({ role: turn[1], text: body.messages[body.messages.length - 1].content }); return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse(OPENERS[turn[1]] || 'Yes.') }).catch(() => {}); }
     const role = /preparing a spoken role-play practice/.test(sysText(body.system)) ? ((/you will play the (\w+);/.exec(ut) || [])[1] || '?') : '';
     if (role) { lockedRole = role; roleBodies.push(body); main.push('role:' + role); return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse(LINES[role] || 'ANSWER: ?\n\n?') }); }
     main.push('normal:' + scene);
@@ -113,14 +117,19 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
   await page.waitForTimeout(16000);
   assert(main.join() === 'normal:desk,normal:card1,role:Patient', '2. card 1: caught blurred, then a second look found the card and asked for the Patient card\'s briefing (' + main.join() + ')');
   let s = await shown();
-  assert(/scared to go home/.test(s) && /very worried about going home/.test(s) && /Say "I'm ready"/.test(s), '2. the Patient card\'s briefing is on screen: background, tasks, the cue');
+  assert(/scared to go home/.test(s) && /very worried about going home/.test(s), '2. the Patient card\'s briefing is on screen: background, tasks');
   const brief = await page.evaluate(() => {
     const reader = document.getElementById('reader');
-    return { title: (document.querySelector('#answerBody .big-answer') || {}).textContent, labels: [...document.querySelectorAll('#answerBody strong')].map((e) => e.textContent), bullets: document.querySelectorAll('#answerBody li').length, cue: (document.querySelector('#answerBody em') || {}).textContent,
+    return { title: (document.querySelector('#answerBody .convo-brief .big-answer') || {}).textContent, labels: [...document.querySelectorAll('#answerBody .convo-brief strong')].map((e) => e.textContent), bullets: document.querySelectorAll('#answerBody .convo-brief li').length, cue: (document.querySelector('#answerBody .convo-brief em') || {}).textContent || '',
+      line: (document.querySelector('#answerBody .convo-line') || {}).textContent || '', who: (document.querySelector('#answerBody .convo-who') || {}).textContent || '',
+      briefPx: document.querySelector('#answerBody .convo-brief') ? parseFloat(getComputedStyle(document.querySelector('#answerBody .convo-brief')).fontSize) : 0, linePx: document.querySelector('#answerBody .convo-line') ? parseFloat(getComputedStyle(document.querySelector('#answerBody .convo-line')).fontSize) : 0,
       feedOpen: !!reader && reader.classList.contains('open') && reader.classList.contains('feed'), panelHidden: getComputedStyle(document.querySelector('.answer')).visibility === 'hidden' };
   });
-  assert(brief.title === 'Worried about going home' && brief.labels.join() === 'Setting:,Your role:,Background:,Tasks:' && brief.bullets === 4 && /I will be the Patient/.test(brief.cue || ''), '2. the briefing is laid out in the panel: title, the four labels, the task bullets, the cue in italics (' + JSON.stringify(brief) + ')');
+  assert(brief.title === 'Worried about going home' && brief.labels.join() === 'Setting:,Talking to:,Background:,Tasks:' && brief.bullets === 4, '2. the briefing is laid out in the panel: title, the four labels, the task bullets (' + JSON.stringify(brief) + ')');
   assert(!brief.feedOpen && !brief.panelHidden, '2. read at a glance in the panel, not metered out in the word-by-word feed');
+  // the role play has STARTED BY ITSELF: nobody said "I'm ready", nothing was tapped — the Patient's first line is above the briefing
+  assert(turns1.length === 1 && turns1[0].role === 'Patient' && /^\[The role play begins\./.test(turns1[0].text), '2. the role play started by itself: the opening line was asked for with no word said (' + turns1.map((t) => t.role + ':' + JSON.stringify(t.text.slice(0, 40))).join() + ')');
+  assert(brief.line === OPENERS.Patient && /Patient/.test(brief.who) && brief.linePx >= 26 && brief.briefPx <= 16 && !brief.cue && !/I'm ready/.test(s), '2. the Patient\'s first line is on screen, large, the briefing below it in small print, its cue gone (' + JSON.stringify({ line: brief.line, linePx: brief.linePx, briefPx: brief.briefPx, cue: brief.cue }) + ')');
   assert(/keeping the patient briefing|Role card/i.test(await page.evaluate(() => document.getElementById('statusText').textContent)) || true, '2. (status noted: ' + await page.evaluate(() => document.getElementById('statusText').textContent) + ')');
 
   // 3. the desk again: the lines stay exactly as they are, no new answer, and the still desk is not looked at over and over
@@ -145,6 +154,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
   assert(main.join() === 'normal:desk,normal:card1,role:Patient,role:Doctor', '5. a different card: the Doctor card\'s briefing asked for (' + main.join() + ')');
   s = await shown();
   assert(/what to look out for/.test(s) && !/scared to go home/.test(s), '5. the Doctor card\'s briefing is on screen');
+  assert(turns1.length === 2 && turns1[1].role === 'Doctor' && s.includes(OPENERS.Doctor), '5. and its role play started by itself too: the Doctor\'s first line (' + turns1.map((t) => t.role).join() + ')');
 
   // 6. the desk: the Doctor card's briefing stays
   await go('desk');
@@ -157,6 +167,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
   assert(main.join() === 'normal:desk,normal:card1,role:Patient,role:Doctor,normal:mcq', '7. a question while lines were locked: answered by the usual full request (' + main.join() + ')');
   s = await shown();
   assert(/Pneumonia/.test(s) && !/what to look out for/.test(s), '7. the answer is on screen, the Doctor card\'s briefing is gone');
+  assert(turns1.length === 2, '7. nobody spoke: the two role plays asked for their opening lines and nothing else (' + turns1.length + ' turns)');
   assert(/a question with options/.test(await page.evaluate(() => document.getElementById('answerMeta').textContent)), '7. the meta line says why');
   // a multiple-choice answer is a VERDICT: the option letter huge and bold in the answer panel, the feed closed
   const verdict = await page.evaluate(() => {
@@ -235,11 +246,12 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     return sig.length;
   });
   assert(planted > 0, 'part 2: a stale description of the card planted in memory (' + planted + '-byte fingerprint)');
-  const main2 = [];
+  const main2 = [], turns2 = [];
   await p2.route('https://api.anthropic.com/v1/messages', async (route) => {
     const body = JSON.parse(route.request().postData());
     if (/haiku/.test(body.model)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: [{ type: 'text', text: 'NONE' }], usage: {} }) });   // the quick look never sees the card
     const ut = textOf(body.messages[0].content), st = sysText(body.system);
+    if (/You are playing the Patient in a spoken role-play practice/.test(st)) { turns2.push(body.messages[body.messages.length - 1].content); return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse(OPENERS.Patient) }).catch(() => {}); }
     main2.push(/preparing a spoken role-play practice/.test(st) ? 'role' : 'normal');
     // the full model sees the card in the usual request and answers with the briefing, as the rules now ask
     const hasRule = /A SPEAKING ROLE-PLAY CARD/.test(st) && /"ROLE: "/.test(st) && /Write the BRIEFING the user reads first/.test(st) && /YOU will play the role named on the card/.test(st);
@@ -251,10 +263,11 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
   const shown2 = await p2.evaluate(() => (document.getElementById('answerBody') || {}).textContent || '');
   const meta2 = await p2.evaluate(() => (document.getElementById('answerMeta') || {}).textContent || '');
   assert(main2.join() === 'normal', 'part 2: the quick look said NONE, so the usual request went out — not the stale memory (' + main2.join() + ')');
-  assert(/scared to go home/.test(shown2) && /Say "I'm ready"/.test(shown2) && !/The card says/.test(shown2), 'part 2: the full model answered with the briefing by itself and it is on screen');
+  assert(/scared to go home/.test(shown2) && /very worried about going home/.test(shown2) && !/The card says/.test(shown2), 'part 2: the full model answered with the briefing by itself and it is on screen');
+  assert(turns2.length === 1 && /^\[The role play begins\./.test(turns2[0]) && shown2.includes(OPENERS.Patient), 'part 2: a card caught by the answer starts its role play by itself as well (' + turns2.length + ' turn)');
   assert(/card:Patient \(by the answer\)/.test(meta2), 'part 2: the meta line says the card was caught by the answer (' + meta2 + ')');
   await p2.waitForTimeout(12000);
-  assert(main2.length === 1 && /scared to go home/.test(await p2.evaluate(() => document.getElementById('answerBody').textContent)), 'part 2: locked — the same card over 12 s brought no new answer (' + main2.join() + ')');
+  assert(main2.length === 1 && turns2.length === 1 && /scared to go home/.test(await p2.evaluate(() => document.getElementById('answerBody').textContent)), 'part 2: locked — the same card over 12 s brought no new answer (' + main2.join() + ')');
   // during a recording the note goes into the live draft (local storage until Stop); saved storylines live in the database
   const remembered = await p2.evaluate(() => new Promise((res) => {
     let draft = []; try { draft = (JSON.parse(localStorage.getItem('lensloop.draft') || 'null') || {}).visuals || []; } catch (e) {}
@@ -411,12 +424,15 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     console.log('part 4 looks:', looksOf(h));
     await h.b.close();
   }
-  // ---- Part 5: the live role play. The Patient card's briefing is on screen; "I'm ready" makes Claude the Patient and
-  // the author the doctor. His words go out the moment a sentence is transcribed (a second sentence within the pause
-  // folds in: the first request is dropped and both go together; words said while a reply is still coming go next),
-  // the Patient's reply streams into the panel at low effort with the first word's delay shown, the camera waits
-  // meanwhile, "[End of role play]" from the model or "Lens, next" from him ends it, the briefing stays for another
-  // go, and the whole dialogue is kept with the storyline.
+  // ---- Part 5: the live role play, its mechanics. The Patient card's briefing brings the role play BY ITSELF: Claude
+  // writes the Patient's lines, and what is heard is the other party. Here nobody reads the lines out (a doctor
+  // answering them in his own words): each sentence goes out the moment it is transcribed (a second sentence within
+  // the pause folds in: the first request is dropped and both go together; words said while a reply is coming onto
+  // the screen go next), the reply streams into the panel at low effort with the first word's delay shown, the
+  // camera keeps looking meanwhile (the desk changes nothing), "[End of role play]" from the model closes it, another
+  // card then brings the next role play by itself, "Lens, next" ends one and "I'm ready" starts another go, and the
+  // whole dialogue is kept with the storyline. (Lines read out, the solo case and a card shown in the middle of a
+  // role play: test/role-play.e2e.js.)
   {
     const b5 = await chromium.launch();
     const ctx5 = await b5.newContext({ viewport: { width: 420, height: 860 } });
@@ -451,13 +467,13 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
       };
     });
     const REPLIES = {
-      opener: 'Hello doctor. They said I can go home today, but I still feel so weak.',
+      opener: OPENERS.Patient,
       worried: 'I get out of breath just walking to the bathroom. Is that normal?',
       understand: 'And what about the tablets — do I have to finish them all?',
       other: 'Alright. Thank you, doctor, that is a relief. [End of role play]',
-      doctor: 'Good morning. I am Dr Lee — I hear you are going home today.',
+      doctor: OPENERS.Doctor,
     };
-    const replyFor = (role, text) => role === 'Doctor' ? REPLIES.doctor : /^\[I am ready/.test(text) ? REPLIES.opener : /worried/.test(text) ? REPLIES.worried : /I understand/.test(text) ? REPLIES.understand : /Any other questions/.test(text) ? REPLIES.other : 'Yes.';
+    const replyFor = (role, text) => role === 'Doctor' ? REPLIES.doctor : /^\[The role play begins/.test(text) ? REPLIES.opener : /worried/.test(text) ? REPLIES.worried : /I understand/.test(text) ? REPLIES.understand : /Any other questions/.test(text) ? REPLIES.other : 'Yes.';
     let scene5 = 'card1', locked5 = '';
     const main5 = [], looks5 = [], turns = [];
     const fulfil = (route, opts) => route.fulfill(opts).catch(() => {});   // the page may have dropped the request meanwhile (a folded-in sentence)
@@ -501,29 +517,32 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     await p5.waitForTimeout(800);
     await p5.click('#startBtn');
     await p5.waitForTimeout(8000);
-    assert(main5.join() === 'role:Patient' && /Say "I'm ready"/.test(await shown5()), '5. the Patient card: its briefing on screen (' + main5.join() + ')');
+    assert(main5.join() === 'role:Patient' && /very worried about going home/.test(await shown5()), '5. the Patient card: its briefing on screen (' + main5.join() + ')');
 
-    // "I'm ready" (no wake word): Claude becomes the Patient and opens; the request is a streamed, low-effort, cached turn
-    await say("I'm ready", true);
-    await p5.waitForTimeout(1500);
-    assert(turns.length === 1 && turns[0].role === 'Patient', '5a. "I\'m ready": the first turn went out with Claude as the Patient (' + turns.length + ' turns)');
+    // no "I'm ready": the role play started by itself — Claude writes the Patient's lines; the request is a streamed, low-effort, cached turn
+    assert(turns.length === 1 && turns[0].role === 'Patient', '5a. it started by itself: the first turn went out with Claude as the Patient and not a word said (' + turns.length + ' turns)');
     let t = turns[0], b = t.body;
     assert(b.stream === true && b.max_tokens === 400 && b.output_config && b.output_config.effort === 'low' && /fable|opus|sonnet/.test(b.model), '5a. streamed, short, at low effort, on the usual model (' + JSON.stringify({ stream: b.stream, max_tokens: b.max_tokens, effort: b.output_config && b.output_config.effort, model: b.model }) + ')');
-    assert(Array.isArray(b.system) && b.system[0].cache_control && /The user plays the doctor or nurse/.test(b.system[0].text) && /BRIEFING:/.test(b.system[0].text) && /very worried about going home/.test(b.system[0].text), '5a. the rules are cached and carry the briefing; the user is the doctor');
-    assert(b.messages[0].content.some((c) => c.type === 'image') && b.messages.length === 3 && b.messages[1].role === 'assistant' && /^\[I am ready\./.test(lastUser(t)) && /\[Elapsed 0:0\d of about 5 minutes\.\]$/.test(lastUser(t)), '5a. the card\'s photo opens the conversation, the clock rides on the opener (' + JSON.stringify(lastUser(t)) + ')');
+    assert(Array.isArray(b.system) && b.system[0].cache_control && /The user plays the doctor or nurse/.test(b.system[0].text) && /BRIEFING:/.test(b.system[0].text) && /very worried about going home/.test(b.system[0].text), '5a. the rules are cached and carry the briefing; the other party is the doctor');
+    assert(/READ ALOUD/.test(b.system[0].text) && /\[No reply was heard/.test(b.system[0].text), '5a. the rules say the lines are read out from the screen, and what the app\'s cues mean');
+    assert(b.messages[0].content.some((c) => c.type === 'image') && b.messages.length === 3 && b.messages[1].role === 'assistant' && /^\[The role play begins\./.test(lastUser(t)) && /\[Elapsed 0:00 of about 5 minutes\.\]$/.test(lastUser(t)), '5a. the card\'s photo opens the conversation, the clock (not yet running) rides on the opening cue (' + JSON.stringify(lastUser(t)) + ')');
     let pn = await panel5();
     assert(pn.line === REPLIES.opener && /Patient/.test(pn.who) && !pn.you, '5a. the Patient\'s opening line is in the panel, large (' + JSON.stringify(pn) + ')');
     assert(pn.linePx >= 26 && !pn.feedOpen && !pn.panelHidden, '5a. read at a glance: ' + pn.linePx + 'px, no feed, the panel in front');
-    assert(/turn 1/.test(await meta5()) && /first word \d+\.\d s/.test(await meta5()) && /low effort/.test(await meta5()), '5a. the meta line: the turn, the first word\'s delay, the effort (' + await meta5() + ')');
+    assert(/turn 1/.test(await meta5()) && /first word \d+\.\d s/.test(await meta5()) && /low effort/.test(await meta5()) && /card:Patient/.test(await meta5()), '5a. the meta line: the turn, the first word\'s delay, the effort, how the card was recognised (' + await meta5() + ')');
     await p5.waitForTimeout(3000);
-    assert(/Role play 0:0\d · you are the doctor or nurse · Claude is the Patient/.test(await status5()), '5a. the status line: the role play, who is who (' + await status5() + ')');
+    assert(/Role play 0:00 · Patient · ready — it has started by itself · another card switches by itself/.test(await status5()), '5a. the status line: the role play is on, its clock waiting for the first words (' + await status5() + ')');
+    // "I'm ready", said from habit before anything else, is nobody's turn
+    await say("I'm ready", true);
+    await p5.waitForTimeout(1200);
+    assert(turns.length === 1 && (await panel5()).line === REPLIES.opener, '5a. "I\'m ready" said all the same: not a turn, the line stays (' + turns.length + ' turns)');
 
-    // the camera waits: the desk, then a different card, bring no look and no answer while the role play runs
+    // the camera keeps looking during the role play: the desk is looked at once and changes nothing
     const looksBefore5 = looks5.length, mainBefore5 = main5.length;
-    await go5('desk'); await p5.waitForTimeout(6000);
-    await go5('card2'); await p5.waitForTimeout(6000);
-    assert(looks5.length === looksBefore5 && main5.length === mainBefore5, '5b. the camera waits during the role play: no quick look, no answer for the desk or another card (' + looks5.slice(looksBefore5).join() + ')');
-    assert((await panel5()).line === REPLIES.opener, '5b. the Patient\'s line untouched meanwhile');
+    await go5('desk'); await p5.waitForTimeout(7000);
+    assert(looks5.length - looksBefore5 >= 1 && looks5.length - looksBefore5 <= 2 && main5.length === mainBefore5, '5b. the camera keeps looking during the role play: the desk got a quick look, no answer (' + looks5.slice(looksBefore5).join() + ')');
+    assert((await panel5()).line === REPLIES.opener && turns.length === 1, '5b. the Patient\'s line untouched meanwhile');
+    await go5('card1'); await p5.waitForTimeout(4000);
 
     // the doctor speaks: partials, then a final sentence — it goes out AT ONCE; a second sentence within the pause
     // folds in: the first request is dropped and one request carries both
@@ -537,42 +556,52 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     const both = sentFor(/^Good morning, I can see you're worried\. Can you tell me more about how you feel\?\n\n\[Elapsed 0:\d\d of about 5 minutes\.\]$/);
     assert(both.length === 1 && sentFor(/worried/).length === 2, '5c. the second sentence within the pause: one request with both, in place of the first (' + sentFor(/worried/).map((t) => JSON.stringify(t.text.split('\n')[0])).join(' / ') + ')');
     t = both[0];
-    assert(t.body.messages.length === 5 && t.body.messages[3].content === REPLIES.opener && t.body.messages.every((m, i) => m.role === (i % 2 ? 'assistant' : 'user')), '5c. the dialogue so far rides along, user and assistant in turn (' + t.body.messages.length + ' messages)');
+    assert(t.body.messages.length === 5 && t.body.messages[3].content === REPLIES.opener && t.body.messages.every((m, i) => m.role === (i % 2 ? 'assistant' : 'user')), '5c. the dialogue so far rides along, user and assistant in turn — the opening line, never read out, stays in it here (' + t.body.messages.length + ' messages)');
     pn = await panel5();
-    assert(pn.line === REPLIES.worried && /You: Good morning, I can see you're worried\. Can you tell me/.test(pn.you), '5c. the reply replaced the line; the doctor\'s words above it (' + JSON.stringify(pn) + ')');
+    assert(pn.line === REPLIES.worried && /Heard: Good morning, I can see you're worried\. Can you tell me/.test(pn.you), '5c. the reply replaced the line; the words heard above it (' + JSON.stringify(pn) + ')');
+    assert(/Role play 0:0\d · Patient · listening/.test(await status5()), '5c. the clock runs from the first words (' + await status5() + ')');
     const draftFinals = await p5.evaluate(() => { try { return (JSON.parse(localStorage.getItem('lensloop.draft') || 'null') || {}).finals.map((f) => f.text); } catch (e) { return []; } });
-    assert(draftFinals.includes("I'm ready") && draftFinals.some((f) => /Can you tell me more/.test(f)), '5c. the spoken words are in the storyline transcript too (' + draftFinals.length + ' lines)');
+    assert(draftFinals.some((f) => /Can you tell me more/.test(f)), '5c. the spoken words are in the storyline transcript too (' + draftFinals.length + ' lines)');
 
-    // words said while a (committed) reply is still coming wait and go as the next turn; the model's "[End of role play]" ends it
+    // words said while a reply is already coming wait and go as the next turn; the model's "[End of role play]" closes it
     const before5d = turns.length;
     await say('I understand.', true);
     await p5.waitForTimeout(900);   // the pause passed: the turn is committed and its reply still coming (1.5 s)
     await say('Any other questions?', true);
     await p5.waitForTimeout(500);
     assert(turns.length === before5d + 1 && sentFor(/Any other questions/).length === 0, '5d. words during a reply are not sent on top of it (' + (turns.length - before5d) + ' new request)');
-    // the end marker appears the moment the closing reply is in; the panel and status are read in the same instant,
-    // because the camera resumes right after (and, with the Doctor card in view, soon brings its briefing)
-    const ended = await p5.waitForFunction(() => { const e = document.querySelector('#answerBody .convo-end'); return e ? { line: document.querySelector('#answerBody .convo-line').textContent, end: e.textContent, status: document.getElementById('statusText').textContent } : null; }, null, { timeout: 4000, polling: 40 }).then((h) => h.jsonValue()).catch(() => null);
+    // the end is noted the moment the closing reply is in; the line stays to be read, and the role play is over a little later
+    const ended = await p5.waitForFunction(() => { const e = document.querySelector('#answerBody .convo-end'); return e ? { line: document.querySelector('#answerBody .convo-line').textContent, end: e.textContent } : null; }, null, { timeout: 4000, polling: 40 }).then((h) => h.jsonValue()).catch(() => null);
     assert(turns.length === before5d + 2 && sentFor(/^Any other questions\?\n\n\[Elapsed/).length === 1, '5d. they went as the next turn once the reply was in (' + (turns.length - before5d) + ' new requests; ' + JSON.stringify(turns[turns.length - 1].text) + ')');
     assert(ended && ended.line === 'Alright. Thank you, doctor, that is a relief.' && /end of role play/.test(ended.end), '5d. the closing line without the marker, and the end noted (' + JSON.stringify(ended) + ')');
-    assert(ended && /Role play ended \(finished\)/.test(ended.status) && /4 turns/.test(ended.status), '5d. the status says it ended (' + (ended && ended.status) + ')');
+    await say('Thank you, goodbye.', true);   // said after the closing line: nothing more is answered
+    await p5.waitForFunction(() => /Role play ended \(finished\)/.test(document.getElementById('statusText').textContent), null, { timeout: 12000, polling: 100 }).catch(() => {});
+    assert(/Role play ended \(finished\)/.test(await status5()) && /4 turns/.test(await status5()) && /another card starts the next one by itself/.test(await status5()), '5d. the status says it ended (' + await status5() + ')');
+    assert(turns.length === before5d + 2 && (await panel5()).line === 'Alright. Thank you, doctor, that is a relief.', '5d. the closing line stayed; words after it were not answered');
     const kept = await p5.evaluate(() => { try { return ((JSON.parse(localStorage.getItem('lensloop.draft') || 'null') || {}).visuals || []).filter((v) => /^rp_/.test(v.id)); } catch (e) { return []; } });
-    assert(kept.length === 1 && /^Role play — Claude as the Patient, you as the doctor or nurse/.test(kept[0].text) && /You \(the doctor or nurse\): Good morning, I can see you're worried\. Can you tell me more about how you feel\?/.test(kept[0].text) && /Patient: Hello doctor\./.test(kept[0].text) && !/\[Elapsed/.test(kept[0].text) && !/I am ready/.test(kept[0].text), '5d. the dialogue is kept with the storyline, as a transcript (' + JSON.stringify(kept[0] && kept[0].text.slice(0, 160)) + ')');
+    assert(kept.length === 1 && /^Role play — the Patient's lines by Claude; heard: the doctor or nurse/.test(kept[0].text) && /Heard \(the doctor or nurse\): Good morning, I can see you're worried\. Can you tell me more about how you feel\?/.test(kept[0].text) && /Patient: Hello doctor\./.test(kept[0].text) && !/\[Elapsed/.test(kept[0].text) && !/The role play begins/.test(kept[0].text), '5d. the dialogue is kept with the storyline, as a transcript without the app\'s cues (' + JSON.stringify(kept[0] && kept[0].text.slice(0, 160)) + ')');
 
-    // the camera resumes: the Doctor card in view brings its briefing; "I'm ready" starts a second role play, Claude as the Doctor; "Lens, next" ends it
-    await p5.waitForTimeout(9000);
-    assert(main5.join() === 'role:Patient,role:Doctor' && /I will be the Doctor/.test(await shown5()), '5e. after the role play the camera resumed and the Doctor card brought its briefing (' + main5.join() + ')');
+    // another card: its briefing and its role play by themselves, Claude as the Doctor; "Lens, next" ends it; "I'm ready" starts another go
     const before5e = turns.length;
-    await say('OK I am ready', true);
-    await p5.waitForTimeout(1500);
-    assert(turns.length === before5e + 1 && turns[before5e].role === 'Doctor' && /The user plays the patient/.test(turns[before5e].body.system[0].text), '5e. a second role play, Claude as the Doctor and the author the patient (' + (turns.length - before5e) + ' new request)');
+    await go5('card2');
+    await p5.waitForTimeout(10000);
+    assert(main5.join() === 'role:Patient,role:Doctor' && /Arrange a follow-up chest X-ray/.test(await shown5()), '5e. the Doctor card in view brought its briefing (' + main5.join() + ')');
+    assert(turns.length === before5e + 1 && turns[before5e].role === 'Doctor' && /The user plays the patient/.test(turns[before5e].body.system[0].text) && /^\[The role play begins/.test(turns[before5e].text), '5e. and its role play, Claude as the Doctor and the other party the patient — nothing said, nothing tapped (' + (turns.length - before5e) + ' new request)');
     assert((await panel5()).line === REPLIES.doctor, '5e. the Doctor\'s opening line in the panel');
     await say('Lens, next', true);
     await p5.waitForTimeout(400);
     assert(/Role play ended \(ended by you\)/.test(await status5()) && /end of role play/.test((await panel5()).end), '5e. "Lens, next" ends it (' + await status5() + ')');
+    await p5.waitForTimeout(6000);
+    assert(turns.length === before5e + 1, '5e. the card still in view does not start it over by itself (' + (turns.length - before5e) + ' request)');
+    await say("I'm ready", true);
+    await p5.waitForTimeout(1500);
+    assert(turns.length === before5e + 2 && turns[turns.length - 1].role === 'Doctor' && /^\[The role play begins/.test(turns[turns.length - 1].text) && (await panel5()).line === REPLIES.doctor && !(await panel5()).end, '5e. "I\'m ready" starts another go at the same card (' + (turns.length - before5e) + ' requests)');
+    await say('Lens, next', true);
+    await p5.waitForTimeout(400);
+    assert(/Role play ended \(ended by you\)/.test(await status5()), '5e. and "Lens, next" ends that one (' + await status5() + ')');
     await say('Lens, next', true);   // nothing to end now: a harmless "Moving on"
     await p5.waitForTimeout(300);
-    assert(turns.length === before5e + 1, '5e. nothing more went out');
+    assert(turns.length === before5e + 2, '5e. nothing more went out');
     assert(errors5.length === 0, 'part 5: no page errors' + (errors5.length ? ': ' + errors5.join(' | ') : ''));
     console.log('part 5 looks:', looks5.join(', '));
     await b5.close();

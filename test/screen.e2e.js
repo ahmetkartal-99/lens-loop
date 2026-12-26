@@ -248,7 +248,7 @@ function jpegSize(b64) {
   await ctx5.addInitScript(initCamera);
   const p5 = await ctx5.newPage();
   const errors5 = []; p5.on('pageerror', (e) => errors5.push(String(e)));
-  let scene5 = 'small', looks5 = 0; const main5 = [];
+  let scene5 = 'small', looks5 = 0, turns5 = 0; const main5 = [];
   await p5.route('https://api.anthropic.com/v1/messages', async (route) => {
     const body = JSON.parse(route.request().postData());
     if (/haiku/.test(body.model)) {
@@ -257,22 +257,24 @@ function jpegSize(b64) {
       const answer = /SAME or DIFFERENT/.test(ut) ? 'DIFFERENT' : scene5 === 'small' ? (/Answer about the SECOND photo/.test(ut) ? 'SAME' : 'CARD | Patient | Medical ward in a hospital | Explain that you are very worried about going home') : 'NONE';
       return fulfil(route, { status: 200, contentType: 'application/json', body: JSON.stringify({ content: [{ type: 'text', text: answer }], usage: { input_tokens: 1500, output_tokens: 20 } }) });
     }
+    if (/You are playing the Patient in a spoken role-play practice/.test((body.system || []).map((b) => b.text).join('\n'))) { turns5++; return fulfil(route, { status: 200, contentType: 'text/event-stream', body: sse('Hello doctor. I still feel so weak.') }); }   // the role play that starts by itself: its opening line
     main5.push({ scene: scene5, zoom: await p5.evaluate(() => window.__zoom) });
-    return fulfil(route, { status: 200, contentType: 'text/event-stream', body: sse('ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** Medical ward.\n**Your role:** the doctor.\n**Background:** Admitted with pneumonia.\n**Tasks:**\n- Explain that you are worried\n- Ask what to look out for\n\n*Say "I\'m ready" to begin — I will be the Patient.*') });
+    return fulfil(route, { status: 200, contentType: 'text/event-stream', body: sse('ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** Medical ward.\n**Talking to:** the doctor.\n**Background:** Admitted with pneumonia.\n**Tasks:**\n- Explain that you are worried\n- Ask what to look out for\n\n*The role play starts by itself — the Patient\'s lines follow, one at a time.*') });
   });
   await p5.goto(`http://127.0.0.1:${port}/index.html#key=sk-ant-test-0000`);
   await p5.evaluate(() => { window.__scene = 'small'; });
   await p5.waitForTimeout(800);
   await p5.click('#startBtn');
   await p5.waitForTimeout(9000);
-  assert(main5.length === 1 && main5[0].zoom > 2.2 && /I will be the Patient/.test(await p5.evaluate(() => document.getElementById('answerBody').textContent)), '5. the role card on the screen: zoomed in on, its briefing locked (' + JSON.stringify(main5) + ')');
+  assert(main5.length === 1 && main5[0].zoom > 2.2 && /Admitted with pneumonia/.test(await p5.evaluate(() => document.getElementById('answerBody').textContent)), '5. the role card on the screen: zoomed in on, its briefing locked (' + JSON.stringify(main5) + ')');
+  assert(turns5 === 1 && /Hello doctor\. I still feel so weak\./.test(await p5.evaluate(() => document.getElementById('answerBody').textContent)), '5. and its role play started by itself: the first line above the briefing (' + turns5 + ' turn)');
   scene5 = 'desk'; await p5.evaluate(() => { window.__scene = 'desk'; });
   await p5.waitForTimeout(26000);   // two screen-less captures, the move back to 1×, the capture after it ("keeping the briefing")
   assert((await p5.evaluate(() => window.__zoomCalls.slice(-1)[0])) === 1, '5. the desk: the lens went back to 1× (' + (await p5.evaluate(() => window.__zoomCalls.join())) + ')');
-  assert(/I will be the Patient/.test(await p5.evaluate(() => document.getElementById('answerBody').textContent)), '5. the briefing is still on screen');
+  assert(/Admitted with pneumonia/.test(await p5.evaluate(() => document.getElementById('answerBody').textContent)), '5. the briefing is still on screen');
   const looks5b = looks5, main5b = main5.length;
   await p5.waitForTimeout(21000);
-  assert(looks5 === looks5b && main5.length === main5b, '5. the still desk over the next 21 s: no quick look, no request (' + (looks5 - looks5b) + ' looks, ' + (main5.length - main5b) + ' requests)');
+  assert(looks5 === looks5b && main5.length === main5b && turns5 === 1, '5. the still desk over the next 21 s: no quick look, no request (' + (looks5 - looks5b) + ' looks, ' + (main5.length - main5b) + ' requests)');
   assert(errors5.length === 0, '5. no page errors' + (errors5.length ? ': ' + errors5.join(' | ') : ''));
   await b5.close();
 
