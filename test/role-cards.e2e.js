@@ -140,7 +140,9 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
   assert(main.length === 3, '3. desk with lines locked: no new answer (' + main.join() + ')');
   assert(/scared to go home/.test(s) && !/empty desk/.test(s), '3. the Patient card\'s briefing is still on screen, untouched');
   const deskLooks = looks.slice(looksBefore).filter((l) => l.scene === 'desk').length;
-  assert(deskLooks >= 1 && deskLooks <= 2, '3. the desk was looked at once (maybe twice), not on every tick (' + deskLooks + ' looks in 16 s)');
+  assert(deskLooks >= 1 && deskLooks <= 3, '3. the desk was looked at once and — nothing to read — twice more within seconds (a card first caught out of focus gets its second chance), not on every tick (' + deskLooks + ' looks in 16 s)');
+  await page.waitForTimeout(12000);
+  assert(looks.slice(looksBefore).filter((l) => l.scene === 'desk').length === deskLooks && main.length === 3, '3. … and from then on the still desk costs nothing: no further look over the next 12 s');
 
   // 4. the same card again: same lines, nothing new
   await go('card1');
@@ -189,7 +191,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     assert(!/EARLIER FRAMES|FRAMES:\s*continues/i.test(ut), 'role request (' + role + '): no "read as one document" scaffolding');
     assert(/Write the briefing as the rules say/.test(ut) && /preparing a spoken role-play practice/.test(st) && /\*\*Tasks:\*\* four or five bullets/.test(st) && /Never describe the photo/.test(st), 'role request (' + role + '): the briefing prompt and rules (setting, your role, background, four or five task bullets)');
     assert(/In the practice YOU will play the role named on the card, and the USER plays the other party/.test(st), 'role request (' + role + '): the model is the card\'s role, the user the other party');
-    assert(b.output_config && b.output_config.effort === 'low' && b.stream === true, 'role request (' + role + '): the briefing at the role-play effort (low), streamed — on screen in seconds (' + JSON.stringify(b.output_config) + ')');
+    assert(b.output_config && b.output_config.effort === 'low' && b.stream === true, 'role request (' + role + '): the briefing at its own low effort (whatever the role play\'s lines run at), streamed — on screen in seconds (' + JSON.stringify(b.output_config) + ')');
     assert(!/the very first line is exactly|recording a spoken brainstorming session/i.test(st), 'role request (' + role + '): not the describe rules, not the session transcript');
   }
   assert(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
@@ -522,16 +524,16 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     // no "I'm ready": the role play started by itself — Claude writes the Patient's lines; the request is a streamed, low-effort, cached turn
     assert(turns.length === 1 && turns[0].role === 'Patient', '5a. it started by itself: the first turn went out with Claude as the Patient and not a word said (' + turns.length + ' turns)');
     let t = turns[0], b = t.body;
-    assert(b.stream === true && b.max_tokens === 400 && b.output_config && b.output_config.effort === 'low' && /fable|opus|sonnet/.test(b.model), '5a. streamed, short, at low effort, on the usual model (' + JSON.stringify({ stream: b.stream, max_tokens: b.max_tokens, effort: b.output_config && b.output_config.effort, model: b.model }) + ')');
-    assert(Array.isArray(b.system) && b.system[0].cache_control && /The user plays the doctor or nurse/.test(b.system[0].text) && /BRIEFING:/.test(b.system[0].text) && /very worried about going home/.test(b.system[0].text), '5a. the rules are cached and carry the briefing; the other party is the doctor');
+    assert(b.stream === true && b.max_tokens === 6000 && b.output_config && b.output_config.effort === 'high' && /fable|opus|sonnet/.test(b.model), '5a. streamed, at HIGH effort (the default since Dec 26) with room for the thinking that goes with it, on the usual model (' + JSON.stringify({ stream: b.stream, max_tokens: b.max_tokens, effort: b.output_config && b.output_config.effort, model: b.model }) + ')');
+    assert(Array.isArray(b.system) && b.system[0].cache_control && /The user plays the doctor or nurse/.test(b.system[0].text) && /BRIEFING:\n\(not written yet — work from the card's photo; a first look read it as: SETTING Medical ward in a hospital — first task: Explain that you are very worried about going home/.test(b.system[0].text), '5a. the rules are cached; the first line was asked for WITH the briefing, not after it — they carry what the quick look read off the card; the other party is the doctor');
     assert(/READ ALOUD/.test(b.system[0].text) && /\[No reply was heard/.test(b.system[0].text), '5a. the rules say the lines are read out from the screen, and what the app\'s cues mean');
     assert(b.messages[0].content.some((c) => c.type === 'image') && b.messages.length === 3 && b.messages[1].role === 'assistant' && /^\[The role play begins\./.test(lastUser(t)) && /\[Elapsed 0:00 of about 5 minutes\.\]$/.test(lastUser(t)), '5a. the card\'s photo opens the conversation, the clock (not yet running) rides on the opening cue (' + JSON.stringify(lastUser(t)) + ')');
     let pn = await panel5();
     assert(pn.line === REPLIES.opener && /Patient/.test(pn.who) && !pn.you, '5a. the Patient\'s opening line is in the panel, large (' + JSON.stringify(pn) + ')');
     assert(pn.linePx >= 26 && !pn.feedOpen && !pn.panelHidden, '5a. read at a glance: ' + pn.linePx + 'px, no feed, the panel in front');
-    assert(/turn 1/.test(await meta5()) && /first word \d+\.\d s/.test(await meta5()) && /low effort/.test(await meta5()) && /card:Patient/.test(await meta5()), '5a. the meta line: the turn, the first word\'s delay, the effort, how the card was recognised (' + await meta5() + ')');
+    assert(/turn 1/.test(await meta5()) && /first word \d+\.\d s/.test(await meta5()) && /high effort/.test(await meta5()) && /card:Patient/.test(await meta5()), '5a. the meta line: the turn, the first word\'s delay, the effort, how the card was recognised (' + await meta5() + ')');
     await p5.waitForTimeout(3000);
-    assert(/Role play 0:00 · Patient · ready — it has started by itself · another card switches by itself/.test(await status5()), '5a. the status line: the role play is on, its clock waiting for the first words (' + await status5() + ')');
+    assert(/Role play 0:00 · Patient · ready — it has started by itself · camera watching — another card switches by itself/.test(await status5()), '5a. the status line: the role play is on, its clock waiting for the first words (' + await status5() + ')');
     // "I'm ready", said from habit before anything else, is nobody's turn
     await say("I'm ready", true);
     await p5.waitForTimeout(1200);
@@ -540,7 +542,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     // the camera keeps looking during the role play: the desk is looked at once and changes nothing
     const looksBefore5 = looks5.length, mainBefore5 = main5.length;
     await go5('desk'); await p5.waitForTimeout(7000);
-    assert(looks5.length - looksBefore5 >= 1 && looks5.length - looksBefore5 <= 2 && main5.length === mainBefore5, '5b. the camera keeps looking during the role play: the desk got a quick look, no answer (' + looks5.slice(looksBefore5).join() + ')');
+    assert(looks5.length - looksBefore5 >= 1 && looks5.length - looksBefore5 <= 3 && main5.length === mainBefore5, '5b. the camera keeps looking during the role play: the desk got its quick look (and, nothing to read, its two re-looks), no answer (' + looks5.slice(looksBefore5).join() + ')');
     assert((await panel5()).line === REPLIES.opener && turns.length === 1, '5b. the Patient\'s line untouched meanwhile');
     await go5('card1'); await p5.waitForTimeout(4000);
 
@@ -556,6 +558,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     const both = sentFor(/^Good morning, I can see you're worried\. Can you tell me more about how you feel\?\n\n\[Elapsed 0:\d\d of about 5 minutes\.\]$/);
     assert(both.length === 1 && sentFor(/worried/).length === 2, '5c. the second sentence within the pause: one request with both, in place of the first (' + sentFor(/worried/).map((t) => JSON.stringify(t.text.split('\n')[0])).join(' / ') + ')');
     t = both[0];
+    assert(/BRIEFING:\n\*\*Setting:\*\*/.test(t.body.system[0].text) && /very worried about going home/.test(t.body.system[0].text) && !/not written yet/.test(t.body.system[0].text), '5c. by now the briefing is in: this turn\'s rules carry it whole');
     assert(t.body.messages.length === 5 && t.body.messages[3].content === REPLIES.opener && t.body.messages.every((m, i) => m.role === (i % 2 ? 'assistant' : 'user')), '5c. the dialogue so far rides along, user and assistant in turn — the opening line, never read out, stays in it here (' + t.body.messages.length + ' messages)');
     pn = await panel5();
     assert(pn.line === REPLIES.worried && /Heard: Good morning, I can see you're worried\. Can you tell me/.test(pn.you), '5c. the reply replaced the line; the words heard above it (' + JSON.stringify(pn) + ')');

@@ -19,9 +19,9 @@ assert(konst('MODEL') === "'claude-fable-5-2'", 'the built-in model is Claude Fa
 assert(konst('EFFORT') === "'max'", 'the built-in effort is max (' + konst('EFFORT') + ')');
 assert(konst('MODEL_AUTO') === 'true' && konst('MODEL_LINE') === "'fable'", 'the newest model of the fable line is taken automatically');
 assert(konst('MODEL_BEFORE') === "'claude-fable-5-1'", 'the model before, as the last resort (' + konst('MODEL_BEFORE') + ')');
-// every request to the answering model goes through claudeFetch: the only other requests to /v1/messages are the two quick looks (their own fixed model)
+// every request to the answering model goes through claudeFetch: the only other requests to /v1/messages are the two quick looks (their own fixed model), which share one door of their own (quickLook, with its timeout)
 const posts = html.split("fetch('https://api.anthropic.com/v1/messages'").length - 1;
-assert(posts === 3, 'three fetches to /v1/messages in the page: claudeFetch and the two quick looks (' + posts + ')');
+assert(posts === 2 && (html.match(/await quickLook\(body\)/g) || []).length === 2, 'two fetches to /v1/messages in the page: claudeFetch, and quickLook for the two quick looks (' + posts + ')');
 assert((html.match(/await claudeFetch\(/g) || []).length === 4, 'the answer, the role play, the storyline routing and the digest all go through claudeFetch');
 assert(!/model: S\.model, max_tokens[^\n]*\n[^\n]*fetch\('https:\/\/api\.anthropic/.test(html), 'no request names the model and posts by itself');
 // nothing a current Fable rejects with a 400: sampling parameters, a thinking switch or budget, a forced tool

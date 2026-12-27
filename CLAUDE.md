@@ -30,7 +30,8 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
 
 1. **Hands-free loop.** Start opens the camera and microphone together, keeps the screen awake, snaps a frame every
    N seconds (5–600, default 15), watches the picture twice a second and sends anything new that holds still
-   (settled, ≥3 s apart), skips a picture that has not changed since the last frame sent, and stops with Stop or
+   (settled, ≥3 s apart; while a role card is locked the finer card watch does the watching — 13c), skips a picture
+   that has not changed since the last frame sent, and stops with Stop or
    "Lens, stop recording". Busy policy (latest/skip), image size, max output tokens, zoom chips, upright photo.
 2. **Snap cache.** The last 20 frames' signatures keep their answers (`snapCache`, with `readPos`): a picture that
    already has an answer shows it again without a request, opens the reader and resumes where reading stopped.
@@ -236,11 +237,25 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     role on the card, whose lines CLAUDE writes>", then markdown with exactly **Setting:** / **Talking to:** (the
     other party: the doctor or nurse for a patient's, relative's or carer's card, the patient for a doctor's) /
     **Background:** / **Tasks:** (four or five bullets) and the cue *The role play starts by itself — the <role>'s
-    lines follow, one at a time.* It is shown in the answer panel like a verdict (never the feed), locked like any
-    role lock, and runs at `S.convoEffort` (default `low`, streamed) so it is on screen within seconds.
-    **It STARTS BY ITSELF** — nothing to say, nothing to tap: `startConvo()` from `displayAnswer` the moment the
-    briefing is on screen (and from `snapProceed` when the briefing came from memory; only while `running`, never in
-    Answers only). The opening line is asked for with `START_CUE(role)` ("[The role play begins. Open the
+    lines follow, one at a time.* It is locked like any role lock and runs at its own `BRIEF_EFFORT` = `low`
+    (streamed, no storyline routing call before it) — it is read off the card — whatever the role play's lines run
+    at, and goes onto the wire `BRIEF_AFTER_MS` 400 ms after the first line was asked for (the line, one picture,
+    first; the briefing, several pictures heavy, after it: on a slow connection the two uploads do not share it).
+    **It STARTS BY ITSELF, AND WHEN THE CARD IS RECOGNISED** — nothing to say, nothing to tap, and no waiting for the
+    briefing (the author, Dec 26 evening: the switch between roles "way way way way 1000% better"): `snapProceed`
+    calls `startConvo()` in the same moment as `send(frame)` asks for the briefing (`roleLock.played` keeps a
+    briefing that arrives later, or is asked for again, from starting anything a second time; `displayAnswer` still
+    starts it for a card recognised "by the answer", and `snapProceed` when the briefing came from memory; only while
+    `running`, never in Answers only). The panel is the new role's at once — `.convo-who.fresh`, large, in the accent
+    colour, "…" and the note "the Doctor's first line is coming · 3 s — nothing to say or tap" — with what the quick
+    look read off the card (role, setting, first task) standing in below the line (`convoBriefHtml`) until the
+    briefing streams into that small print (`convoOf(req)`: `renderCurrent` → `convoBriefIn(…, false)`,
+    `displayAnswer` → `convoBriefIn(…, true)`; never drawn over the panel; the 250 ms ticker leaves the role play's
+    status alone meanwhile; a briefing that fails beside a running role play is a note, and is asked for again). The
+    first line is written from the card itself — its photo opens the conversation — and `convoRules` says "BRIEFING:
+    (not written yet — work from the card's photo; a first look read it as: SETTING … — first task: …)" until the
+    briefing is whole (`c.brief`), from which turn on the rules carry it.
+    The opening line is asked for with `START_CUE(role)` ("[The role play begins. Open the
     conversation with your first line as the <role> …]"); the clock (`convo.startedAt`, `convoBegin`) starts with the
     first words heard, not with the card, so preparing costs no time. "I'm ready" (plain `READY_RE`, or "Lens, I'm
     ready") starts ANOTHER go at a card whose role play is over; said from habit while one is on and nothing else
@@ -297,8 +312,20 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     sentence folds in (abort, resend both: `convoHeard`) or the request is committed (its reply may take the screen,
     `convoSettle` adds the turn to `convo.history`); words said while a reply is already coming onto the screen wait
     and go as the next turn (`pending`); partial transcripts with new words restart the pause, empty/repeated ones
-    (keepalives) do not. Turns: `max_tokens` 400, streamed at `S.convoEffort` (`low` → first words in about a second;
-    the Settings hint says plainly a reply cannot arrive before the model produced it), through `claudeFetch`;
+    (keepalives) do not. The app's own cue — the start — is nobody's words: its request is never provisional and no
+    pause is waited out before its line goes up (`provisional: !cont && !isCue(userText)`; words heard while it is on
+    its way go as the next turn). Turns: streamed at **`S.convoEffort`, default `high`** (the author, Dec 26: "set
+    the thinking mode for role play modes default from low to high" — `DEFAULTS.convoEffort`, `DEFAULTS.v` = 4, and
+    `loadSettings` moves a phone that had stored the old default `low` to `high` ONCE, at `v < 4`; `low` chosen in
+    Settings afterwards stays; `convoEffortNow()` = that effort or the deepest the model lists below it) with
+    `max_tokens` = `convoTokens(effort, c.tokensUp)` (`CONVO_TOKENS`: low 800, medium 2500, high 6000, xhigh 12000,
+    max 20000, ≤ 32000) — **thinking counts toward `max_tokens`**, so the old fixed 400 could be used up before the
+    first word of a line thought through at high; a reply with no line at all (`stop_reason` `max_tokens`, or empty)
+    is a failed turn: the allowance doubles (`c.tokensUp` ≤ 4) and it is asked again (a cue after 3 s, words with
+    the next tick, a little later each time, three failures and they are let go — `convoTick` no longer re-sends
+    failed words five times a second). The Settings hint says plainly a reply cannot arrive before the model
+    produced it and that high takes noticeably longer than low; the status line shows "the first line is coming ·
+    3 s" / "replying · 4 s" while a line is being thought through. All through `claudeFetch`;
     messages = the card photo (cache-marked) + a standing "I am the <role>" + the dialogue + the words heard with a
     bracketed clock note (`convoMessages`: "[Elapsed m:ss of about N minutes.]", "nearly up" from N−1 min, "final
     exchange … end with [End of role play]" from N min, N = `S.convoMinutes`, default 5).
@@ -306,8 +333,18 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     one; the paired quick look runs as for any locked text, `roleKept` keeping a still picture from being looked at
     twice): `decideRole` ends the role play (`endConvo('another card in view' | 'another task in view')`, the dialogue
     saved) and takes the new card (its briefing, its role play) or task (a question, tabs, a writing task) at once —
-    only a line being read out at that very moment is finished first (`convo.switchTo`, "Another task is in view — it
-    follows when this line has been read"). **The 25-second speech hold does not apply to a speaking task**: a role
+    only a line being read out AT THAT VERY MOMENT holds it back: `convoReadingNow` = the line is `'reading'` AND a
+    word of it was heard within `SWITCH_READ_MS` 1.8 s (`convo.switchTo` / `convo.switchFrame`, the status "Another
+    card (Doctor) is in view — it takes over the moment you stop reading", the same under the line) — a line begun
+    and broken off no longer keeps the next card waiting for the eight seconds a line begun is otherwise kept. A
+    decision that is waiting belongs to its picture: a newer look drops it and forgets the picture
+    (`cardWatchForget`), so it is judged afresh when it comes back. "Something else that asks for an answer"
+    (`r.other`, the vaguest verdict) ends a RUNNING role play only once it has stayed in view `OTHER_STAY_MS` 2.5 s
+    (`otherWait`: a window passed through on the way elsewhere must not end a conversation now that every change is
+    seen within a moment); another card, a question with options, tabs, a writing task do at once. "A different
+    card" whose role, setting and task read as the locked card's is that card read again (`sameCard`: same role,
+    task words ≥ 80 %, setting ≥ 60 % or unknown → `{ same: true }`, "same card (read again)"), so its role play is
+    not started over. **The 25-second speech hold does not apply to a speaking task**: a role
     card, and whatever follows one, is asked for and shown at once however much is being said (`frame.atOnce` in
     `decideRole`'s `go`, `finish`, `streamToPanel`, `roleRelookGo`; only "Lens, hold" keeps it back), and a role card
     does not queue behind the answer to an earlier picture (`snapProceed` lets that answer go).
@@ -319,8 +356,12 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     m:ss", then "Heard (the doctor or nurse): … / Patient: …" — no clock notes, no cues, no line that was never
     said); the card's lock STAYS, so the same card in view changes nothing, "I'm ready" starts another go and a
     different card brings its own. The status line reads `convoStatus()` ("Role play m:ss · Patient · reading 9/15 —
-    the line stays | the next line waits until this one is read | replying | listening | ready — it has started by
-    itself · another card switches by itself"); the panel shows `.convo-who` (the role and the clock, ticking) /
+    the line stays | the next line waits until this one is read | the first line is coming · 3 s | replying · 4 s |
+    listening | ready — it has started by itself" and then the camera's part — the author asked "is it still
+    continuously taking pictures with role play mode?" — "· camera watching — another card switches by itself" |
+    "· camera: a change in view — looking" | "· another card in view — it takes over when you stop reading"); the
+    picture each watch look took shows in the corner of the viewfinder with the capture flash; the panel shows
+    `.convo-who` (the role and the clock, ticking) /
     `.convo-you` ("Heard: …") / `.convo-line` (30 px, the words as `.w` spans, the reply as it streams) /
     `.convo-note` / `.convo-end` / `.convo-brief` (the card's briefing below, in small print, each label on its own
     line, its cue left out); the meta line the turn, the first word's delay, the effort and how the card was
@@ -334,7 +375,77 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     the lines read out (reading never a turn, the line kept while the next waits, the unread line dropped, the
     Doctor card and a question taken in mid-play with the 25-second hold in force); B alone (the next line by
     itself, fetched ahead, the closing line kept until read); C the lines not read out (reflected words are the
-    speaker's own turn).
+    speaker's own turn); D the switch, timed (13c).
+13c. **The card watch: another card is seen within a moment** (the author, Dec 26 evening: "It still recognizes
+    different roles during the 'switch period' very slow; make that way way way way 1000% better" and "Is it still
+    continuously taking pictures with role play mode? If so, make sure that's still there"). What was slow: the
+    switch was noticed by the ten-second tick or by the coarse 48×36 comparison — to which two cards of ONE LAYOUT
+    are the same picture (`sameScene`, and no `docSig` when the screen fills the view), so the tick skipped them
+    until something else moved; then came a "same or different?" look, the paired look (two full pictures), the
+    whole briefing, and only then the first line with its 0.6 s pause. Now, **while a role card is locked**
+    (`cardWatchOn`: running, a role lock, Tasks on, not Answers only, a key):
+    * `cardWatchTick` (a `setTimeout` chain from `start`, stopped in `stop`) takes a FINE fingerprint of the live
+      picture every `CW_MS` 300 ms — every `CW_FAST_MS` 150 ms while it is not at rest — `fineSig()`: the video
+      drawn 768 px wide and halved three times to `CW_W` 96 cells across (each halving a plain average of four
+      pixels in any browser, so a cell is the mean of 64 samples of its own area; a 96×54 read-back, a few ms).
+    * `cardWatchStep(st, sig, now, env)` (pure; `cw` is its state): against the look before and against the
+      pictures the quick look has already judged (`st.refs`, ≤ `CW_REFS` 8), after a straight-line fit of the
+      exposure (`fineFit`: gain 0.7–1.4 and offset, restless blocks left out — `fitSkip`), BLOCK BY BLOCK (4×3,
+      `blockDiff`): a block has moved when more cells than its limit changed by > `CW_T` 9 or its mean difference
+      is over its limit, the limits (`blockLimits`) being three / two and a half times the calm end (30th
+      percentile) of that block's own last twelve looks, never under `CW_FLOOR` [3 cells, 1.2] — sensor noise,
+      moiré and tremor are allowed for where they occur, a video tile is restless for itself alone, a heading that
+      changes counts in its block. At rest = every block unmoved for two looks. At rest and unlike every judged
+      picture → **`'look'` → `snap('watch')`**: the capture is new whatever the coarse fingerprints say, goes
+      straight to the paired quick look (no `looksSame` first under a role lock — the paired look says "the same
+      card" itself), 300–450 ms after the picture came to rest. What a look of the watch costs on the phone is
+      measured (`cwCost`) and the watch never takes more than a sixth of the time (`next ≥ 6 × cwCost`); Settings →
+      diagnostics shows it ("card watch: known · a look every 300 ms, 4.1 ms each · 2 judged pictures · "the same
+      card" 1× in a row · 3 quick looks asked for by the watch this session"), and a look that kept the card
+      leaves its picture in the Captures folder on Drive ("Capture 7.41.02 PM · looked at — same card", one every
+      few seconds at most) — the two things to ask the author for when the switch misbehaves on his phone.
+    * `cardWatchSaw(st, frame.fine, lookKind(r), now)` after every quick look: `'new'` (a card, a question, another
+      task) → that picture alone is known from here on; `'same'` (the locked card, more of a task, notes) and
+      `'none'` → added to the known pictures; `'none'` is looked at again after `CW_RELOOK` 1.5 s and 3.5 s (a card
+      first caught out of focus keeps its cell means when it sharpens); `'fail'` teaches nothing (and
+      `decideRole` no longer marks a picture whose look FAILED as kept). The picture is known from the moment the
+      look answers (`st.match = true`), not from the watch's next look on. `frame.fine` is made at every capture
+      while Tasks is on, so the first card's own look already teaches the watch.
+    * spacing and cost: ≥ `CW_GAP_MIN` 0.7 s between looks; a change across the picture (`CW_BIG` 4 % of the cells
+      unlike ANY judged picture — what another card is) after `CW_GAP_EVENT` 0.9 s with the last `CW_RESERVE` 2
+      looks of the bucket kept for it (`CW_BUCKET` 5, one more every `CW_REFILL` 5 s); small changes (a pointer, a
+      notification) and slow drift follow `CW_GAPS` 1.5 / 3 / 6 / 10 s once two answers in a row were "the same
+      card"; a picture that is never still (a phone held in the hand: `CW_WARY` 6 such answers) 6 s, twice as
+      many 10 s — no more often than the tick did; a calm minute (`CW_FORGET`) starts the count over. A still
+      picture costs NOTHING: the tick asks the watch first (`cardWatchSays`: `'known'` / `'moving'` → no capture
+      at all; `'new'` → fresh; `'off'` — not looking, or not at rest for `CW_MOVING_MAX` 8 s — → the tick decides
+      as it always did), and the coarse `watchFrame` stands down while the watch has a say.
+    * the paired quick look is lighter and safer: the locked card goes as a smaller copy (`makeSmall`, ≤ 1280 px,
+      made once when the card is locked — still legible) with what is known of it in words ("It was read as: ROLE
+      … — SETTING … — tasks: …", every task of its briefing: `briefTasks`), SAME now also covers "scrolled,
+      zoomed … only a part of that card in view", and "when two cards are in view, go by the one that takes up
+      more of the photo"; every quick look goes through
+      `quickLook(body)` with `LOOK_TIMEOUT_MS` 9 s (one look runs at a time, so one that never came back left the
+      camera blind for the rest of the session).
+    * a remembered briefing must be THIS card's (`briefFits(card, text)`: the ROLE line and most of the look's task
+      or setting words) — two cards of one layout share a fingerprint, so `recall(…, card)`, `memoryHit(…, fits)`,
+      `cacheFind(…, fits)` and `cacheStore` (an entry belongs to its role) keep the patient's briefing from being
+      replayed under the doctor's role play.
+    `test/watch.test.js` (58 checks on synthetic pages: the fingerprint; another card of the same layout seen where
+    the coarse comparison sees one picture; a known picture at rest never looked at — with noise, exposure drift,
+    a video tile; a new one looked at 300–450 ms after it rests — also when only its heading differs, also beside
+    a moving tile; re-looks; spacing, metering, the wary rules; what the tick is told; `sameCard`, `briefFits`),
+    `test/convo.test.js` (the rules before the briefing is in, `convoReadingNow`, the settings move, the
+    allowance) and `test/role-play.e2e.js` part D: two cards of one layout — the card at rest costs no look for
+    12 s; the other is looked at ~0.4 s after it appears, ONE look with the small copy and the tasks in words, no
+    "same or different?"; the panel is the Doctor's ~0.45 s after the card appeared; the first line asked for
+    first and the briefing 400 ms after it, the line at high with 6000 tokens, the briefing at low; the line on
+    screen 20 ms after it was asked for and 3 s before the (held-back) briefing fills in below it; back to the Patient card in mid-line: it
+    waits while words keep coming and takes over 1.9 s after the last one, its briefing from memory (the
+    Patient's, not the Doctor's); something else in view for a second changes nothing, staying 2.5 s it is
+    answered; a quick look that hangs is given up after 9 s and asked again. (Timings with a stand-in for Claude
+    that answers at once: on the phone the quick look's own second or so, and at high effort the model's thinking
+    before the first line, come on top — neither could be measured here without the author's key.)
 14. **The screen in the frame, whatever the angle** (the author's spec: "regardless of how acute the angle … it should
     always read the entire screen"). Every capture (`captureFrame`) finds the bright rectangle of the laptop screen
     (or page) in a 192-px grey copy of the sensor frame — `screenQuad`: Otsu's split between the room and the screen,
@@ -615,10 +726,13 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     or `NONE`; with lines locked it compares the new picture with the locked card: `SAME` / `NEW | …` / `NONE`), then
     `decideRole`: a (new) card → a focused request (`frame.role` → `send` with `scene`: ONE card, no earlier frames, no
     "FRAMES:" line, `buildSystem(prefer, true)` = only `SCENE_SYSTEM_RULES` + voice notes, the role named in the
-    prompt) and `roleLock` from the moment it is asked; `OTHER` with a lock (a question, a problem, a multiple-choice
-    item — a different task) → the lock lets go and the usual answer follows (a role play running is ended first, and
-    a speaking task or what follows one never waits for the speech hold: 13b); `SAME`/`NONE` with a lock → nothing changes, no full request
-    (`roleKept` keeps a still desk from being looked at on every tick); `NONE` without a lock → the usual answer, and
+    prompt) and `roleLock` from the moment it is asked, its role play started in the same moment (13b); `OTHER` with a
+    lock (a question, a problem, a multiple-choice item — a different task) → the lock lets go and the usual answer
+    follows (a role play running is ended first — for the vague "something else" only once it has stayed in view
+    2.5 s: 13b — and a speaking task or what follows one never waits for the speech hold: 13b); `SAME`/`NONE` with a
+    lock → nothing changes, no full request (the card watch, 13c, knows the picture from then on — and `roleKept`
+    keeps a still desk from being looked at on every tick where the watch has no say; a picture judged NONE under a
+    role lock gets its two re-looks from the watch); `NONE` without a lock → the usual answer, and
     `roleRelook` looks at that picture twice more, ≥4 s apart (a card first caught out of focus). The prompts forbid
     describing or reading the card back. **The full model is a detector too**: `SYSTEM_RULES` ends with the role-card
     rule, so a usual request whose answer carries a `ROLE: <role>` second line (`splitAnswer(...).role`; header lines
@@ -626,8 +740,9 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     card never leaves it described. The verdict rides on the frame (`frame.roleLook`: `card:X`, `card:X (by the
     answer)`, `no role card seen`, `same card`, `look failed`) and shows at the end of the answer's meta line, so a
     screenshot says which path ran. Memory and the snap cache are keyed by "role card or not" (`req.scene` →
-    `note.scene`, `cacheFind(sig, isRole)`, `recall(sig, q, isRole)`): a card's earlier description is never replayed
-    as its role lines; a visual note from before this rule (no `note.rv`) is not replayed on the usual path either
+    `note.scene`, `cacheFind(sig, isRole)`, `recall(sig, q, isRole, docSig, card)`): a card's earlier description is
+    never replayed as its role lines, and a remembered briefing only for the card it was written for (`briefFits`,
+    13c); a visual note from before this rule (no `note.rv`) is not replayed on the usual path either
     while Role-play cards is on — that picture is answered afresh once and remembered anew. The lock lets go on
     Stop, "Lens, next", a spoken "Lens, …" question, or switching the setting. `parseRoleLook` reads the quick
     look's verdict as JSON, `CARD | … | … | …` or prose ("role: Patient"), never as "role-play".
@@ -653,7 +768,12 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
   selected tab, the same question vs another with the same stem) and `node test/model.test.js` (always the newest
   model of the line: versions read from ids, the newest Fable picked out of Anthropic's list in every shape, the
   order of fallbacks, the effort, the prices, and that Fable 5.2 at max is built in and every request goes through
-  `claudeFetch`); `node test/verdict.test.js` also fixes which
+  `claudeFetch`, the quick looks through `quickLook`) and `node test/watch.test.js` (the card watch: the fine
+  fingerprint, another card of the same layout seen where the coarse comparison sees one picture, a known picture
+  at rest never looked at, a new one looked at within half a second of resting, re-looks, spacing and metering,
+  what the tick is told, the same card read twice, a remembered briefing that must be this card's); `node
+  test/convo.test.js` also fixes the role play's settings (high by default, the one-time move from the stored
+  `low`) and its allowance of tokens; `node test/verdict.test.js` also fixes which
   replies are NO answer (a blur-describing title) and which are (an option about blurred vision).
 - `node test/session.e2e.js`, `node test/drive-renewal.e2e.js`, `node test/fresh-build.e2e.js`,
   `node test/memory-voice.e2e.js`, `node test/drive-helper.e2e.js`, `node test/drive-expired-open.e2e.js` (the app
@@ -665,7 +785,11 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
   whole live role play by voice in which the lines are answered, not read out), `node test/role-play.e2e.js` (the
   role play as it is used: two people with the lines read out — reading never a turn, a line kept until it is read
   while the next one waits, another card and a question taken in mid-play by themselves; alone — the next line by
-  itself; and the lines not read out — everything said a turn, reflected words included),
+  itself; the lines not read out — everything said a turn, reflected words included; and the switch, timed — two
+  cards of one layout: no look at rest, the other card looked at within half a second in one quick look, the new
+  role on screen as soon as it is recognised, first line and briefing asked for together at high and low effort,
+  the line up before the briefing, a card in mid-line waiting only while words keep coming, something else taken
+  only when it stays, a hanging look given up),
   `node test/screen.e2e.js` (a 2560×1440 canvas camera with a zoom range and an ultra-wide device: the desk as it
   is, a small screen zoomed in on live — step by step within seconds, the readout and the outline — an angled screen
   straightened with two tiles, a cut-off screen and the wide lens, a stuck lens, a role card locked and a zoom move

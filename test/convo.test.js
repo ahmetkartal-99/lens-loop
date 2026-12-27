@@ -145,4 +145,65 @@ assert(X.parseCommand('Lens, end the role play').kind === 'endplay' && X.parseCo
 assert(X.parseCommand('Lens, next').kind === 'next' && X.parseCommand('Lens, stop').kind === 'stop', 'command: "Lens, next" and "Lens, stop" still themselves');
 assert(X.parseCommand('Lens, what is the dose').kind === 'question', 'command: a question is still a question');
 assert(X.parseCommand('I\'m ready') === null, 'command: plain "I\'m ready" is not a command (handled by the utterance: another go at a card whose role play is over)');
+
+// ----- the build of Dec 26, evening: the role play starts when the card is recognised, its lines think at high -----
+// the first line may be asked for before the briefing is written: the rules then say so, and pass on what the quick look read
+{
+  const c0 = { role: 'Doctor', counterpart: X.counterpartOf('Doctor'), brief: '', card: { role: 'Doctor', setting: 'Medical ward in a hospital', task: 'Advise the patient about going home' }, history: [], startedAt: 0 };
+  const r0 = X.convoRules(c0);
+  assert(/BRIEFING:\n\(not written yet — work from the card's photo; a first look read it as: SETTING Medical ward in a hospital — first task: Advise the patient about going home\)$/.test(r0), 'rules before the briefing is in: work from the card\'s photo, with what the quick look read (' + r0.slice(-150) + ')');
+  assert(/BRIEFING:\n\(not written yet — work from the card's photo\)$/.test(X.convoRules({ role: 'Doctor', counterpart: 'the patient', brief: '', card: { role: 'Doctor', setting: '', task: '' } })), '… and when the look read only the role: the photo alone');
+}
+// another card in view waits only while words of the line are still coming (convoReadingNow): a line begun and broken off does not hold it back
+{
+  const R = new Function('S', code + '; return { convoReadingNow, lineState, newLine, SWITCH_READ_MS, READ_STALL_MS };')(S);
+  const ln = R.newLine('Hello doctor. They said I can go home today, but I still feel so weak.');
+  const now = Date.now();
+  ln.pos = ln.base = 6; ln.hits = ln.hitsBase = 6; ln.clean = ln.cleanBase = 6; ln.lastAt = now - 400;
+  assert(R.lineState(ln, now) === 'reading' && R.convoReadingNow({ line: ln }, now), 'a word of the line heard 0.4 s ago: it is being read now — another card waits');
+  ln.lastAt = now - R.SWITCH_READ_MS - 200;
+  assert(R.lineState(ln, now) === 'reading' && !R.convoReadingNow({ line: ln }, now), 'the last word of it ' + (R.SWITCH_READ_MS + 200) / 1000 + ' s ago: still "being read" for the next LINE (it stays up to ' + R.READ_STALL_MS / 1000 + ' s), but another CARD no longer waits');
+  assert(!R.convoReadingNow({ line: null }, now) && !R.convoReadingNow({ line: R.newLine('Hello doctor.') }, now), 'no line yet, or a line not begun: nothing to wait for');
+  assert(R.SWITCH_READ_MS >= 1200 && R.SWITCH_READ_MS <= 2500, 'the wait after the last word heard: between a breath and a pause (' + R.SWITCH_READ_MS + ' ms)');
+}
+// the settings: high is the default for the role play's lines, and a phone that stored the old default moves to it once
+{
+  const settingsCode = pick('  const DEFAULTS = {', '  function saveSettings() {');
+  const load = (stored) => {
+    const store = { v: stored === undefined ? null : JSON.stringify(stored) };
+    const localStorage = { getItem: () => store.v, setItem: (k, v) => { store.v = v; } };
+    const f = new Function('localStorage', 'MODEL', 'EFFORT', 'DEFAULT_PROMPT', 'PROMPT_V2', 'INTERVAL', 'DRIVE_HELPER_URL', 'clamp', 'saveSettings', settingsCode.replace("if (S.migrated) { delete S.migrated; saveSettings(); }", 'const WAS = !!S.migrated;') + '; return { S, WAS, DEFAULTS };');
+    return f(localStorage, 'claude-fable-5-2', 'max', 'P3', 'P2', 10, 'https://helper.example', (n, lo, hi) => Math.min(hi, Math.max(lo, n)), () => {});
+  };
+  let r = load(undefined);
+  assert(r.S.convoEffort === 'high' && r.DEFAULTS.convoEffort === 'high' && r.S.v === 4 && !r.WAS, 'a fresh phone: the role play thinks at high (' + r.S.convoEffort + ', v' + r.S.v + ')');
+  r = load({ v: 3, convoEffort: 'low', convoMinutes: 7, key: 'k' });
+  assert(r.S.convoEffort === 'high' && r.S.v === 4 && r.WAS && r.S.convoMinutes === 7 && r.S.key === 'k', 'the author\'s phone (v3, the old default "low" stored): moved to high once, everything else as it was');
+  r = load({ v: 3 });
+  assert(r.S.convoEffort === 'high' && r.S.v === 4, 'settings from before the role play had an effort: high');
+  r = load({ v: 3, convoEffort: 'max' });
+  assert(r.S.convoEffort === 'max' && r.S.v === 4, 'an effort chosen by hand (max) is kept');
+  r = load({ v: 4, convoEffort: 'low' });
+  assert(r.S.convoEffort === 'low' && !r.WAS, 'low chosen in Settings AFTER the move stays low: the move happens once');
+  r = load({ v: 2, convoEffort: 'low', prompt: 'P2' });
+  assert(r.S.convoEffort === 'high' && r.S.v === 4 && r.S.prompt === 'P3', 'an older phone still (v2): every step in turn');
+}
+// the allowance: thinking counts toward max_tokens, so a deeper effort gets more room — and the page uses it
+{
+  const E = new Function('S', 'modelSeen', 'deepestEffort', pick("  const BRIEF_EFFORT = 'low';", '  const modelIdle =') + '; return { BRIEF_EFFORT, CONVO_TOKENS, convoEffortNow, convoTokens };');
+  const seen = { id: 'claude-fable-7', efforts: ['low', 'medium', 'high'] };
+  const deepest = (want, listed) => { const all = ['low', 'medium', 'high', 'xhigh', 'max']; if (!Array.isArray(listed) || !listed.length || listed.includes(want)) return want; for (let i = all.indexOf(want) - 1; i >= 0; i--) if (listed.includes(all[i])) return all[i]; return listed[listed.length - 1]; };
+  let e = E({ convoEffort: 'high', model: 'claude-fable-5-2' }, () => null, deepest);
+  assert(e.BRIEF_EFFORT === 'low' && e.convoEffortNow() === 'high', 'the lines at high; a card\'s briefing always at low');
+  assert(e.convoTokens('low') >= 600 && e.convoTokens('high') >= 4000 && e.convoTokens('max') > e.convoTokens('xhigh') && e.convoTokens('xhigh') > e.convoTokens('high') && e.convoTokens('high') > e.convoTokens('medium') && e.convoTokens('medium') > e.convoTokens('low'),
+    'room for the thinking grows with the effort (low ' + e.convoTokens('low') + ', medium ' + e.convoTokens('medium') + ', high ' + e.convoTokens('high') + ', xhigh ' + e.convoTokens('xhigh') + ', max ' + e.convoTokens('max') + ')');
+  assert(e.convoTokens('high', 2) === 2 * e.convoTokens('high') && e.convoTokens('max', 4) === 32000 && e.convoTokens('nonsense') === e.convoTokens('high'), 'doubled after a line that never came for want of room; never past 32,000; an unknown effort as high');
+  e = E({ convoEffort: 'max', model: 'claude-fable-7' }, () => seen, deepest);
+  assert(e.convoEffortNow() === 'high', 'a model that does not offer the effort asked for: the deepest it lists below it');
+  e = E({ model: 'claude-fable-5-2' }, () => null, deepest);
+  assert(e.convoEffortNow() === 'high', 'no effort stored: high');
+  assert(!/max_tokens: 400\b/.test(html) && /max_tokens: convoTokens\(effort, c\.tokensUp\), stream: true, output_config: \{ effort \}/.test(html), 'the role play\'s request: the allowance for its effort, no fixed 400');
+  assert(/output_config: \{ effort: scene \? BRIEF_EFFORT : S\.effort \}/.test(html), 'the briefing\'s request: its own low effort');
+  assert(/provisional: !cont && !isCue\(userText\)/.test(html) && /if \(!isCue\(text\)\) convoSchedule\(\);/.test(html), 'the opening cue is nobody\'s words: no pause is waited out before its line goes up');
+}
 console.log(process.exitCode ? 'CONVO FAILED' : 'ALL TESTS PASSED');
