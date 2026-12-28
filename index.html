@@ -650,6 +650,19 @@
           <input id="convoPause" type="number" min="0.3" max="5" step="0.1" inputmode="decimal">
         </div>
       </div>
+      <div class="field" style="margin-bottom:6px">
+        <label for="convoSpeed" style="font-size:13px">Role play — fast mode (the same model, the same thinking, up to 2.5× as fast; twice the token price)</label>
+        <select id="convoSpeed">
+          <option value="first">first line after a card — the default</option>
+          <option value="all">every line of the role play</option>
+          <option value="off">off — standard speed and price</option>
+        </select>
+      </div>
+      <label style="display:flex;align-items:flex-start;gap:10px;margin-bottom:8px">
+        <input type="checkbox" id="convoHead" style="width:18px;height:18px;flex:none;margin-top:2px;accent-color:var(--accent)">
+        <span class="hint" style="font-family:var(--sans);text-transform:none;letter-spacing:0"><b>Head start.</b> While a role card is locked, the first line of whatever the camera comes to rest on next is asked for <b>in the same moment as the quick look</b> that recognises the card — not after it — and shown the moment the look says "another card". A picture that turns out to be no new card (the same card scrolled, the desk) costs that picture read once, a few cents; they are metered, and after three in a row for nothing they pause until a card has been found again.</span>
+      </label>
+      <div class="hint" id="speedNow" style="margin-bottom:8px"></div>
       <div class="hint" style="margin-bottom:8px">Each sentence heard from the other side goes out the moment it is transcribed, so the model is already thinking while the pause runs; a further sentence inside the pause folds into the same turn. A reply still cannot arrive before the model has produced it: at <b>high</b> (the default) the model thinks each line through before it writes — the first words take noticeably longer than at <b>low</b>, where they land about a second after the other side stops; at <b>max</b> the model deliberates for ten to forty seconds first. A reply that arrives while you are still reading a line out waits until you have finished it. A card's briefing is always made at low effort and beside the first line, so neither waits for the other; answers to anything else use the effort set at the top of the script.</div>
       <label for="sceneCharacter" style="font-size:13px">Voice notes (optional — the role comes from the card)</label>
       <textarea id="sceneCharacter" placeholder="e.g. Calm GP in her 40s. Warm but direct, plain language, Australian accent.&#10;Leave blank and the card's own heading picks the role automatically." style="min-height:72px"></textarea>
@@ -926,7 +939,7 @@
   // Shown at the foot of the settings sheet; bumped with every change so a phone can tell which build it runs
   // (GitHub Pages tells browsers to keep a copy for ten minutes, and a Home Screen app relaunched inside that
   // window still shows the old one — see freshBuild below, which catches that).
-  const BUILD = '2026-12-26 19:45';
+  const BUILD = '2026-12-28 08:50';
   // How much storyline transcript goes into one request (characters; about 4 per token). Everything beyond
   // this is still known by title, summary and key terms, and the matching full transcripts are chosen per question.
   const STORY_BUDGET_CHARS = 480000;
@@ -979,6 +992,8 @@
     roleAuto: true,     // a role-play card in view (SETTING / role / TASK) brings a briefing and its live role play, which starts by itself
     answersOnly: false, // the Answers button: questions get their answer, nothing else is described or done (role cards, writing tasks and descriptions wait for the mode to be off)
     convoEffort: 'high', // thinking effort for the role play's lines: high = each line thought through first; low = the first words about a second after the other side stops (a card's briefing is always made at BRIEF_EFFORT)
+    convoSpeed: 'first', // Anthropic's fast mode (the same model at the same effort, up to 2.5 times as fast, twice the token price): 'first' = the first line after a card is recognised — the switch between roles; 'all' = every line of the role play; 'off' = never
+    convoHead: true,    // the head start: under a role lock, the first line of whatever the camera comes to rest on next is asked for beside the quick look, not after it (headStartGo)
     convoMinutes: 5,    // the role play is steered to a close at about this length
     convoPause: 0.6,    // seconds after the other party's last words (as transcribed) before their turn is closed; ElevenLabs itself commits after 0.8 s of silence
     convoReader: null,  // learned, not set by hand: the role play's lines are read out here (true) or read silently and answered (false) — see convoKnown
@@ -1157,6 +1172,27 @@
   const CONVO_TOKENS = { low: 800, medium: 2500, high: 6000, xhigh: 12000, max: 20000 };
   const convoEffortNow = () => { const s = modelSeen(); return deepestEffort(S.convoEffort || 'high', s && s.id === S.model ? s.efforts : null); };
   const convoTokens = (effort, up) => Math.min(32000, (CONVO_TOKENS[effort] || CONVO_TOKENS.high) * (up || 1));
+  // FAST MODE (Anthropic, Nov 9 2026: `speed: "fast"` on Claude Fable 5.2, no beta header): the same model at the
+  // same effort, its output — the thinking before a line included — produced up to 2.5 times as fast, at twice the
+  // token price. The author (Dec 28): "make the switch between roles even way way faster while keeping the same
+  // effort as right now". What is left between a card and its first line is the model thinking that line through,
+  // so the FIRST LINE of a role play is asked for in fast mode by default (S.convoSpeed 'first'; 'all': every line;
+  // 'off': never). Fast mode has rate limits of its own and is not offered for every model or account: a fast
+  // request that is turned down (FAST_STATUS) goes again AT ONCE at standard speed (claudeFetch), and fast mode then
+  // rests for that model (fastNo) — a minute, or what retry-after says, after a limit; until the page is opened
+  // again after a refusal. A reply's own usage says which speed it ran at, and the cost readouts go by that.
+  // Requests at different speeds share no prompt cache, so with 'first' the second turn writes the role play's
+  // cache anew (a few thousand tokens, once per role play).
+  const FAST_PRICE = 2;                            // fast mode: twice the standard token prices (Fable 5.2: $16 / $80 per million)
+  const FAST_STATUS = [400, 403, 404, 429, 529];   // a fast request turned down with one of these goes again at standard speed
+  const FAST_REST_MS = 60000;                      // after a limit with no retry-after: fast mode rests this long
+  let fastNo = {};                                 // model id → { until, why, at }: turned down in fast mode, not asked for again before `until`
+  let fastLast = null;                             // { at, model } — the last line that ran in fast mode (Settings, diagnostics)
+  const fastWanted = (first) => S.convoSpeed === 'all' || (!!first && S.convoSpeed !== 'off');
+  const fastOpen = (model, now) => !fastNo[model] || now >= fastNo[model].until;
+  // until when fast mode rests after being turned down: a limit passes (retry-after, else a minute; 5 s – 5 min); a
+  // refusal — a model or an account without fast mode — stands until the page is opened again
+  const fastRest = (status, retryAfter, now) => (status === 429 || status === 529) ? now + Math.min(300000, Math.max(5000, retryAfter > 0 ? retryAfter * 1000 : FAST_REST_MS)) : Infinity;
   const modelIdle = () => !running && !listening && !askState && !active.length && !convoActive();
   S.model = modelTop(); S.effort = effortFor(S.model);   // the newest of the line found on an earlier open answers from the first request on
   function useModel(id) {
@@ -1287,23 +1323,52 @@
     S.modelOk = Object.assign({}, S.modelOk, { [id]: Date.now() });
     saveSettings();
   }
+  // Fast mode was turned down for `model` and the same request then got through at standard speed: it rests
+  // (fastRest). A passing limit is said in Settings and the diagnostics only — the line came, a second or two
+  // later than it might have, and a banner over the role play would be in the way; a refusal that will last for
+  // this open (a model or an account without fast mode) is said once in a note, since it is why no switch is faster.
+  function fastDown(model, d) {
+    const now = Date.now(), until = fastRest(d.status, d.retry, now), was = fastNo[model];
+    const why = 'HTTP ' + d.status + (d.msg ? ' · ' + d.msg : '');
+    fastNo[model] = { until, why, at: now };
+    if (until === Infinity && !(was && was.until === Infinity)) showBanner('Fast mode is not available for ' + modelName(model) + ' with this key (' + why + ') — the role play\'s lines run at standard speed. It is tried again the next time the page opens.', 'note');
+    speedLine();
+  }
+  // one plain sentence on the role play's speed — Settings and the diagnostics
+  function speedNote() {
+    const mode = S.convoSpeed === 'all' ? 'fast mode for every line of a role play' : S.convoSpeed === 'off' ? 'fast mode off — every line at standard speed and price' : 'fast mode for the first line after a card';
+    if (S.convoSpeed === 'off') return mode;
+    const n = fastNo[S.model], now = Date.now(), t = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (n && now < n.until) return mode + ' · ' + (n.until === Infinity ? 'not available for ' + modelName(S.model) + ' with this key (' + n.why + '), tried again on the next open' : 'resting until ' + t(n.until) + ' (' + n.why + ') — standard speed meanwhile');
+    return mode + (fastLast ? ' · last used ' + t(fastLast.at) + ' (' + modelName(fastLast.model) + ')' : ' · not used yet in this open');
+  }
+  function speedLine() { const el = $('speedNow'); if (el) el.textContent = speedNote() + ' · head start ' + (S.convoHead === false ? 'off' : 'on'); }
   // One door for every request to the answering model. The model in force goes into the body — with `deep`, the
   // effort in force too — and a model that turns the request down gives way to the next in line (modelRefused) and
   // the request goes again, so a newly released model can never leave the page without answers. Afterwards
-  // body.model is the model of the attempt that got through (or of the last one).
+  // body.model is the model of the attempt that got through (or of the last one) — and body.speed is still 'fast'
+  // only if that attempt was sent in fast mode: a fast request turned down goes again at once at standard speed.
   async function claudeFetch(body, signal, deep) {
-    let res = null;
+    let res = null, down = null;   // down: this request was turned down in fast mode
     for (let tries = 0; tries < 4; tries++) {
       const model = body.model = S.model;
       if (deep) body.output_config = Object.assign({}, body.output_config, { effort: S.effort });
       const cap = modelCap(model);
       if (cap && body.max_tokens > cap) body.max_tokens = cap;
+      if (body.speed && !fastOpen(model, Date.now())) delete body.speed;   // fast mode is resting for this model
       res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': S.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
         body: JSON.stringify(body), signal,
       });
-      if (res.ok) { modelWorked(model); return res; }
+      if (res.ok) { modelWorked(model); if (down) fastDown(model, down); return res; }   // (it got through at standard speed: fast mode was what it was turned down for)
+      if (body.speed && FAST_STATUS.includes(res.status)) {
+        // turned down in fast mode — its own limit, or a model or an account without it: the same request at standard
+        // speed, at once (not a try of the model: whatever else is wrong shows on that request)
+        let err = null; try { err = (await res.clone().json()).error; } catch (e) { /* no JSON body */ }
+        down = { status: res.status, msg: String((err && err.message) || '').slice(0, 100), retry: parseFloat(res.headers.get('retry-after')) || 0 };
+        delete body.speed; tries--; continue;
+      }
       if (res.status !== 400 && res.status !== 403 && res.status !== 404) return res;
       let err = null; try { err = (await res.clone().json()).error; } catch (e) { /* no JSON body */ }
       if (!modelRefused(model, res.status, err)) return res;
@@ -2386,6 +2451,8 @@
     lines.push('live framing: ' + (frameLoopLive() ? 'on' + (frameHoldUntil > Date.now() ? ' (held by a tapped chip)' : '') : running ? 'off — ' + (!zoomCaps ? 'no zoom range' : zoomDead ? 'the lens ignored zoom changes' : S.autoZoom === false ? 'auto-zoom off' : S.screenRead === false ? 'screen reading off' : 'no camera') : 'not running') +
       (liveLook ? ' · last look: ' + (liveLook.found ? (liveLook.cut.length ? 'cut off on the ' + liveLook.cut.join(' and ') : 'screen ' + Math.round(Math.max(liveLook.widthFrac, liveLook.heightFrac) * 100) + ' % of the frame') : 'no screen: ' + (liveLook.why || '')) + ' · moves in the last 10 s: ' + frameMoves : ''));
     lines.push('card watch: ' + (!running ? 'not running' : !cardWatchOn() ? 'idle — it looks while a role card is locked' : cardWatchSays(cw, Date.now()) + ' · a look every ' + cardWatchNext(cw) + ' ms, ' + cwCost.toFixed(1) + ' ms each · ' + cw.refs.length + ' judged picture' + (cw.refs.length === 1 ? '' : 's') + ' · "the same card" ' + cw.sames + '× in a row') + ' · ' + cwLooks + ' quick look' + (cwLooks === 1 ? '' : 's') + ' asked for by the watch this session');
+    lines.push('role switch: ' + speedNote() + ' · head start ' + (S.convoHead === false ? 'off' : 'on — ' + headStats.asked + ' asked for, ' + headStats.used + ' taken over, ' + headStats.dropped + ' let go' + (headStats.why ? ' (last: ' + headStats.why + ')' : '') + (headBudget.misses >= HS_MISSES && Date.now() - headBudget.missAt < HS_REARM ? ' · pausing after ' + headBudget.misses + ' for nothing' : '')) + ' · ' + openers.length + ' first line' + (openers.length === 1 ? '' : 's') + ' remembered');
+    for (const t of switchLog.slice(-4).reverse()) lines.push('  ' + new Date(t.open).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' · ' + switchText(t, true) + (t.cap ? ' · capture ' + t.cap + ' ms' : ''));
     if (!diagLog.length) lines.push('no captures yet');
     for (const d of diagLog.slice().reverse()) {
       const sc = d.screen;
@@ -2503,6 +2570,7 @@
     tick();
     clearInterval(watchTimer); watchTimer = setInterval(watchFrame, 500);
     Object.assign(cw, cardWatchNew()); cwLooks = 0; clearTimeout(cwTimer); cwTimer = setTimeout(cardWatchTick, CW_MS);   // the card watch: it looks only while a role card is locked
+    headStartDrop('a new session'); Object.assign(headBudget, headBudgetNew()); headStats = { asked: 0, used: 0, dropped: 0, why: '' }; openers.length = 0; switchLog.length = 0;   // the head start's budget, the remembered first lines and the switch timings are the session's
     camMutedSince = 0; camFailAt = 0; camFails = 0; camBestPixels = 0; blackSince = 0;
     clearInterval(camTimer); camTimer = setInterval(cameraCheck, 2000);
     if (S.sessionListen !== false && !listening) startStory(micStream ? { micStream } : {});
@@ -2518,6 +2586,7 @@
     for (const r of active) r.ctrl.abort();
     active = [];
     heldByVoice = false;
+    headStartDrop('the session stopped');
     if (convoActive()) endConvo('session stopped');
     roleLock = null; roleRelook = null; clearMaterial(); tabSet = null;   // the session ends: no role lines, collected pages or tabs held over
     if (mainDevice != null) { S.deviceId = mainDevice; mainDevice = null; }   // the wide lens was borrowed for a cut-off screen: the chosen lens is back
@@ -2605,9 +2674,15 @@
     const fresh = source === 'watch' || says === 'new';
     // (while you speak the capture still happens — a tab, a page of notes is collected — only a new answer waits for
     // the quiet spell: see decideRole)
-    let frame;
+    let frame; const snapAt = Date.now();
     try { frame = captureFrame(); } catch (e) { showBanner(e.message); return; }
     if (S.roleAuto !== false) { try { frame.fine = fineSig(); } catch (e) {} }   // the picture's fine fingerprint: what the card watch knows it by once the quick look has judged it
+    // the marks a switch between roles is timed by (switchText): when the picture began to change (the watch saw
+    // it lose its rest), when it was captured, what the capture took; and whether the watch holds it for a picture
+    // it does not know, come to rest — under a role lock that is, more often than not, the next card, and its first
+    // line is asked for beside the quick look (headStartGo); a second look at a picture judged "nothing to read" is not
+    frame.snapAt = snapAt; frame.capMs = Date.now() - snapAt;
+    if (fresh) { if (cw.unrestSince && snapAt - cw.unrestSince < 20000) frame.movedAt = cw.unrestSince; frame.novel = !cw.match; }
     // a black frame (the camera starting, or taken away for a moment) is nothing to answer: never sent, never
     // remembered as a picture; the camera watchdog reopens the camera if the black goes on
     if (frame.screen && frame.screen.black && source !== 'button') { setStatus('armed', 'The camera shows nothing yet'); keepCapture(frame, 'black frame'); skippedSince = frameNo; return; }
@@ -2668,10 +2743,15 @@
     // a role-play card? the quick look decides first (and, with lines locked, whether this is a different card)
     if (S.roleAuto !== false && S.key && frame.b64) {
       if (roleCheckBusy) return;   // one look at a time; the next tick asks again (the card watch as soon as this one is back)
-      roleCheckBusy = true; cw.lookAt = Date.now();
+      roleCheckBusy = true; cw.lookAt = frame.lookAt = Date.now();
       if (source === 'watch') { lastShot.src = frame.thumb; lastShot.hidden = false; flash.classList.remove('on'); void flash.offsetWidth; flash.classList.add('on'); }   // the picture the watch took, in the corner of the viewfinder: the camera is looking
       const locked = roleLock && roleLock.frame && roleLock.frame.b64 ? roleLock.frame : null;
-      roleCardCheck(frame, locked).then((r) => { cardWatchSaw(cw, frame.fine, lookKind(r), Date.now()); decideRole(frame, source, r); }, () => decideRole(frame, source, null))
+      // THE HEAD START: under a role lock, a picture the watch does not know that has come to rest is, more often
+      // than not, the next card — its first line is asked for now, beside the look (first on the wire: it is the one
+      // that takes long), and taken over or let go when the look is back
+      if (frame.novel && headStartDue(frame)) headStartGo(frame, null, 'look');
+      roleCardCheck(frame, locked).then((r) => { frame.lookBack = Date.now(); cardWatchSaw(cw, frame.fine, lookKind(r), Date.now()); decideRole(frame, source, r); headStartAfter(frame); },
+        () => { frame.lookBack = Date.now(); decideRole(frame, source, null); headStartAfter(frame); })
         .finally(() => { roleCheckBusy = false; });
       return;
     }
@@ -2926,6 +3006,7 @@
     if (!running) return;
     let next = CW_MS;
     try {
+      headStartSweep(Date.now());
       if (cardWatchOn() && !document.hidden) {
         const t0 = performance.now(), sig = fineSig(), now = Date.now();
         if (sig) {
@@ -3158,7 +3239,8 @@
   const SWITCH_READ_MS = 1800;   // another card in view waits only while words of the line are still coming: this long after the last one heard
   // the line is being read out at this very moment (a word of it heard just now) — not merely begun and left
   const convoReadingNow = (c, now) => !!c.line && lineState(c.line, now) === 'reading' && now - c.line.lastAt < SWITCH_READ_MS;
-  function startConvo() {
+  // `again`: asked for by voice ("I'm ready") — another go at the card on screen: a fresh first line, whatever is remembered
+  function startConvo(again) {
     if (!roleLock || roleLock.kind !== 'role') return;
     if (convo && !convo.ended) return;
     // The briefing is in hand — or on its way: the role play does not wait for it. The card itself opens the
@@ -3167,9 +3249,14 @@
     if (!roleLock.text && !coming) return;
     const role = roleLock.card.role || 'the role on the card';
     roleLock.played = true;   // (its briefing arriving later starts nothing a second time)
+    const fr = roleLock.frame || {}, now = Date.now();
     convo = { card: roleLock.card, role, counterpart: counterpartOf(role), frame: roleLock.frame, brief: roleLock.text ? splitAnswer(roleLock.text).body || roleLock.text : '', briefText: roleLock.text || '', briefDone: !!roleLock.text,
-      history: [], startedAt: 0, openedAt: Date.now(), pending: '', timer: 0, inFlight: null, turns: 0, ended: false, lastUser: '', lastInterim: '', firstWordMs: [],
-      line: null, lineNo: 0, lineWas: '', els: [], reads: 0, proof: 0, loose: null, dropped: 0, others: 0, otherLine: -9, soloRun: 0, heardAt: 0, closing: 0, switchTo: null, switchFrame: null, failedAt: 0, fails: 0, tokensUp: 1, ticker: 0 };
+      history: [], startedAt: 0, openedAt: now, pending: '', timer: 0, inFlight: null, turns: 0, ended: false, lastUser: '', lastInterim: '', firstWordMs: [],
+      line: null, lineNo: 0, lineWas: '', els: [], reads: 0, proof: 0, loose: null, dropped: 0, others: 0, otherLine: -9, soloRun: 0, heardAt: 0, closing: 0, switchTo: null, switchFrame: null, failedAt: 0, fails: 0, tokensUp: 1, ticker: 0,
+      fast: false,   // the line last asked for ran in fast mode
+      // the switch, timed: t0 — the picture began to change (else: it was captured); rest — captured, at rest; back — the quick look's verdict; open — now; asked / first / shown — the first line
+      t: again || fr.waitedUntil ? { t0: fr.waitedUntil && !again ? fr.waitedUntil : now, rest: 0, cap: 0, back: 0, open: now, asked: 0, first: 0, shown: 0, head: '', fast: false }   // (another go, or a card that waited for a line to be read: timed from that moment)
+        : { t0: fr.movedAt || fr.snapAt || now, rest: fr.snapAt || 0, cap: fr.capMs || 0, back: fr.lookBack || 0, open: now, asked: 0, first: 0, shown: 0, head: '', fast: false } };
     for (const r of active) if (!r.frame.question && r.id !== roleLock.reqId) r.ctrl.abort();   // no other camera answer on the wire while the conversation runs (its own briefing aside)
     pending = null; showingTranscript = false;
     if (reader.open && readerEl.classList.contains('feed')) closeReader();
@@ -3178,8 +3265,33 @@
     convo.ticker = setInterval(convoTick, 200);
     setStatus('armed', 'Role play — the ' + role + '\'s first line is coming · it starts by itself');
     renderConvo();
-    convo.pending = START_CUE(role);
-    convoSend();
+    // The first line. (1) This card's opening line is remembered from earlier in the session: it is on screen at
+    // once, no request. (2) A head start is on its way for this very picture — asked for while the quick look was
+    // still out, or while the line before was read to its end: it goes on as this role play's first line, its
+    // thinking that much ahead. (3) Otherwise it is asked for now.
+    const c = convo, op = again ? null : openerFor(openers, roleLock.card, convoEffortNow(), S.model);
+    const had = !again && headStart && headStart.frame === roleLock.frame ? headStart.f : null;
+    const f = again || op ? null : headStartTake(roleLock.frame, role);
+    if (op) {
+      if (had) headStartDrop('the card\'s first line is remembered');
+      c.history.push({ role: 'user', text: START_CUE(role) }, { role: 'assistant', text: op.text });
+      c.turns = 1; c.line = newLine(op.text); c.line.cont = false; c.line.settled = true; c.lineNo = 1; c.t.head = 'from memory';
+      switchDone(c);
+      setStatus('armed', 'Role play — the ' + role + '\'s first line, as it opened earlier · it has started by itself');
+      renderConvo();
+    } else if (f) {
+      f.userText = START_CUE(role); f.c = c; c.inFlight = f;
+      c.t.asked = f.startedAt; c.t.head = f.head && f.head.why === 'wait' ? 'fetched while the line before was read' : 'head start';
+      if (f.firstAt) lineFirst(c, f);
+      renderConvo();
+      if (f.text) lineIn(c, f);
+      if (f.done && c.inFlight === f) lineEnd(c, f);
+    } else {
+      if (had) c.t.head = 'head start let go (' + headStats.why + ')';   // (it failed, or named another role than the card's: headStartTake)
+      if (had && had.failed && had.stop === 'max_tokens') c.tokensUp = 2;   // (its head start thought the whole allowance away: more room for this one)
+      c.pending = START_CUE(role);
+      convoSend();
+    }
   }
   const convoBegin = (c) => { if (!c.startedAt) c.startedAt = Date.now(); };   // the first words: the clock starts
   // Are the lines READ OUT here? Learned, not set: a line of six words or more read out to its end is proof for this
@@ -3339,6 +3451,7 @@
     convoCloseLine(c, st);
     f.shown = true; f.kept = false;
     c.line = newLine(text); c.line.cont = f.cont; c.lineNo++; c.lineWas = '';
+    if (c.lineNo === 1) switchDone(c);   // the role's first line is up: what the switch took is noted
     renderConvo();
     if (f.done) convoSettle(c, f);
     return true;
@@ -3362,44 +3475,78 @@
     const effort = convoEffortNow();   // the role play's own effort; the allowance leaves room for the thinking that goes with it
     const body = { model: S.model, max_tokens: convoTokens(effort, c.tokensUp), stream: true, output_config: { effort },
       system: [{ type: 'text', text: convoRules(c), cache_control: { type: 'ephemeral' } }], messages: convoMessages(c, userText) };   // the dialogue so far, then these words
-    const f = c.inFlight = { ctrl: new AbortController(), text: '', userText, provisional: !cont && !isCue(userText), shown: false, kept: false, cont: !!cont, done: false, startedAt: Date.now(), firstAt: 0, stop: '' };
+    const first = !cont && isCue(userText) && !c.history.length;   // the role play's first line: in fast mode unless that is switched off (fastWanted)
+    if (fastWanted(first)) body.speed = 'fast';
+    const f = c.inFlight = { ctrl: new AbortController(), text: '', userText, provisional: !cont && !isCue(userText), shown: false, kept: false, cont: !!cont, done: false, startedAt: Date.now(), firstAt: 0, stop: '', c, first, fast: false, head: null };
     c.lastUser = isCue(userText) ? '' : userText;   // (a cue is the app's own: nothing was heard)
+    if (first && !c.t.asked) c.t.asked = f.startedAt;
     renderConvo();
+    return lineRun(f, body);
+  }
+  // One line's request, from its first byte to its last — a turn of the role play, or a head start (headStartGo).
+  // The words collect in f and, once f belongs to a role play (f.c: from the start for a turn; for a head start from
+  // the moment startConvo takes it over), go onto the screen as they come (lineIn) and join the dialogue when the
+  // line is whole (lineEnd). A head start's reply opens with a "ROLE: …" line of its own, which headText takes off
+  // and checks against the card's role.
+  async function lineRun(f, body) {
+    const mine = () => (f.c ? f.c.inFlight === f : !f.gone);   // still wanted: the role play's request in flight — or a head start nobody has let go
     try {
       const res = await claudeFetch(body, f.ctrl.signal, false);   // the model in force, at the role play's own effort
       const [pIn, pOut, pRead] = priceFor(body.model);
+      f.model = body.model; f.fast = body.speed === 'fast';   // (claudeFetch takes the speed out of a request that was turned down in fast mode)
       if (!res.ok) { let d = ''; try { const j = await res.json(); d = (j.error && j.error.message) || JSON.stringify(j); } catch (e) { d = res.statusText; } throw new Error('HTTP ' + res.status + ' · ' + d); }
       await readSSE(res.body, (ev, data) => {
-        if (c.inFlight !== f) return;
+        if (!mine()) return;
         if (ev === 'content_block_delta' && data.delta && data.delta.type === 'text_delta') {
-          if (!f.firstAt) { f.firstAt = Date.now(); c.firstWordMs.push(f.firstAt - f.startedAt); }
-          f.text += data.delta.text;
-          if (f.shown) { growLine(c.line, lineText(f.text)); renderConvo(); } else convoShow(c);
+          if (f.head) { f.head.raw += data.delta.text; if (!headText(f)) return; }   // (its ROLE line is not whole yet — or the line was let go over it)
+          else f.text += data.delta.text;
+          if (!f.firstAt) { f.firstAt = Date.now(); if (f.c) lineFirst(f.c, f); }
+          if (f.c) lineIn(f.c, f);
         } else if (ev === 'message_start' && data.message && data.message.usage) {
-          const u = data.message.usage; sessionCost += ((u.input_tokens || 0) * pIn + (u.cache_creation_input_tokens || 0) * pIn * 1.25 + (u.cache_read_input_tokens || 0) * pIn * pRead) / 1e6;
+          const u = data.message.usage; if (u.speed) f.fast = u.speed === 'fast';   // the speed it really ran at decides the price
+          sessionCost += ((u.input_tokens || 0) * pIn + (u.cache_creation_input_tokens || 0) * pIn * 1.25 + (u.cache_read_input_tokens || 0) * pIn * pRead) * (f.fast ? FAST_PRICE : 1) / 1e6;
         } else if (ev === 'message_delta') {
           if (data.delta && data.delta.stop_reason) f.stop = data.delta.stop_reason;
-          if (data.usage) { sessionCost += ((data.usage.output_tokens || 0) * pOut) / 1e6; refreshReadouts(); }
+          if (data.usage) { if (data.usage.speed) f.fast = data.usage.speed === 'fast'; sessionCost += ((data.usage.output_tokens || 0) * pOut) * (f.fast ? FAST_PRICE : 1) / 1e6; refreshReadouts(); }
         } else if (ev === 'error') throw new Error((data.error && data.error.message) || 'stream error');
       });
-      if (c.inFlight !== f) return;   // folded into a later request, or the role play ended
+      if (!mine()) return;   // folded into a later request, let go, or the role play ended
       f.done = true;
+      if (f.fast) { fastLast = { at: Date.now(), model: f.model }; speedLine(); }
       // no line at all: the thinking used up the whole allowance (it counts toward max_tokens) or the reply was empty — a failed turn, asked again
-      if (!lineText(f.text)) { if (f.stop === 'max_tokens') c.tokensUp = Math.min(4, c.tokensUp * 2); throw new Error(f.stop === 'max_tokens' ? 'no line came — the thinking used up the allowance; it is doubled for the next try' : 'an empty reply'); }
-      c.fails = 0;
-      if (f.stop === 'max_tokens') c.tokensUp = Math.min(4, c.tokensUp * 2);   // (the line itself ran into the allowance: more room from the next turn on)
-      if (f.shown) convoSettle(c, f); else convoShow(c);   // (not yet on screen — the pause, or the line being read: convoPauseOver / convoTick put it there and settle it)
+      if (!lineText(f.text)) throw new Error(f.stop === 'max_tokens' ? 'no line came — the thinking used up the allowance; it is doubled for the next try' : 'an empty reply');
+      if (f.c) lineEnd(f.c, f);
     } catch (e) {
-      if (c.inFlight !== f) return;
-      c.inFlight = null;
-      if (e.name === 'AbortError') return;
-      c.failedAt = Date.now(); c.fails++;
-      if (cont) { if (c.line) c.line.asked = false; }   // asked again after a moment, if it is still quiet
-      else if (isCue(userText)) { if (c.fails <= 3) setTimeout(() => { if (convo === c && !c.ended && !c.inFlight && !c.pending && !c.history.length) { c.pending = userText; convoSend(); } }, 3000); }
-      else if (c.fails <= 3) c.pending = userText + (c.pending ? ' ' + c.pending : '');   // the words were not answered: they go again with the next turn (convoTick, a little later each time); three failures in a row and they are let go
-      showBanner('Role play: the reply failed (' + (e.message || e) + '). It is tried again with the next words heard; "Lens, next" ends the role play.', 'note');
-      renderConvo();
+      if (!mine()) return;
+      f.failed = e;   // (a head start that failed before any role play took it over is simply not taken: startConvo asks the usual way)
+      if (f.c) lineFail(f.c, f, e);
     }
+  }
+  // the first word of a line is in: its delay is noted — and for the role play's first line, the switch's
+  function lineFirst(c, f) {
+    c.firstWordMs.push(f.firstAt - f.startedAt); c.fast = !!f.fast;
+    if (f.first && !c.t.first) { c.t.first = f.firstAt; c.t.fast = !!f.fast; }
+  }
+  // more of the line has arrived: onto the screen, or (the pause, a line being read out) kept back
+  function lineIn(c, f) { if (c.inFlight !== f) return; if (f.shown) { growLine(c.line, lineText(f.text)); renderConvo(); } else convoShow(c); }
+  // the line is whole
+  function lineEnd(c, f) {
+    c.fails = 0;
+    if (f.stop === 'max_tokens') c.tokensUp = Math.min(4, c.tokensUp * 2);   // (the line itself ran into the allowance: more room from the next turn on)
+    if (f.shown) convoSettle(c, f); else convoShow(c);   // (not yet on screen — the pause, or the line being read: convoPauseOver / convoTick put it there and settle it)
+  }
+  // the request failed
+  function lineFail(c, f, e) {
+    c.inFlight = null;
+    if (e.name === 'AbortError') return;
+    if (f.stop === 'max_tokens' && !lineText(f.text)) c.tokensUp = Math.min(4, c.tokensUp * 2);   // the thinking used up the whole allowance: doubled for the next try
+    c.failedAt = Date.now(); c.fails++;
+    const userText = f.userText;
+    if (f.cont) { if (c.line) c.line.asked = false; }   // asked again after a moment, if it is still quiet
+    else if (isCue(userText)) { if (c.fails <= 3) setTimeout(() => { if (convo === c && !c.ended && !c.inFlight && !c.pending && !c.history.length) { c.pending = userText; convoSend(); } }, 3000); }
+    else if (c.fails <= 3) c.pending = userText + (c.pending ? ' ' + c.pending : '');   // the words were not answered: they go again with the next turn (convoTick, a little later each time); three failures in a row and they are let go
+    showBanner('Role play: the reply failed (' + (e.message || e) + '). It is tried again with the next words heard; "Lens, next" ends the role play.', 'note');
+    renderConvo();
   }
   // the reply is in and on screen: the turn joins the dialogue; words that arrived meanwhile go next
   function convoSettle(c, f) {
@@ -3410,6 +3557,8 @@
     c.turns++;
     c.inFlight = null;
     if (c.line) { growLine(c.line, text); c.line.settled = true; }
+    // the opening line is kept with its card for the session: the card back in view opens with it at once (openerFor)
+    if (f.first && c.turns === 1 && text && !/\[End of role play\]/i.test(raw)) openerKeep(openers, c.card, c.frame && c.frame.fine, text, convoEffortNow(), f.model || S.model, Date.now());
     // the model closed the conversation: its last line stays to be read, then the role play is over (convoTick)
     if (/\[End of role play\]/i.test(raw)) { c.closing = Date.now(); c.pending = ''; clearTimeout(c.timer); c.timer = 0; renderConvo(); return; }
     renderConvo();
@@ -3424,7 +3573,7 @@
     if (st !== c.lineWas) { c.lineWas = st; renderConvo(); }
     else { const w = answerBody.querySelector('.convo-who'), t = convoWho(c); if (w && w.textContent !== t) w.textContent = t; convoNote(c); }   // (the clock in the panel keeps time, and the note under the line)
     if (c.loose && now - c.loose.at > c.loose.wait) { const t = convoLoose(c, ''); if (t) convoHeard(t); return; }   // taken on trust and not read on: their turn after all
-    if (c.switchTo && !convoReadingNow(c, now)) { const go = c.switchTo; c.switchTo = null; c.switchFrame = null; go(); return; }   // another card or task was waiting: it takes over the moment the reading stops
+    if (c.switchTo && !convoReadingNow(c, now)) { const go = c.switchTo; if (c.switchFrame) c.switchFrame.waitedUntil = now; c.switchTo = null; c.switchFrame = null; go(); return; }   // another card or task was waiting: it takes over the moment the reading stops (and the switch is timed from here)
     if (c.closing) { if (st !== 'reading' && (st !== 'unread' || now - c.closing > CLOSE_WAIT_MS)) endConvo('finished'); return; }
     if (c.inFlight) { if (!c.inFlight.provisional && !c.inFlight.shown) convoShow(c); return; }
     if (c.pending) { if (!c.timer && now - c.failedAt >= Math.min(8000, c.fails * 2000)) convoSend(); return; }   // (after a failed reply: again, a little later each time)
@@ -3485,7 +3634,8 @@
     c.els = [...answerBody.querySelectorAll('.convo-line .w')]; c.scrolled = -1;
     paintLine(c); convoNote(c);
     const ms = c.firstWordMs.length ? ' · first word ' + (c.firstWordMs[c.firstWordMs.length - 1] / 1000).toFixed(1) + ' s' : '';
-    answerMeta.textContent = 'Role play · ' + c.role + ' · turn ' + c.turns + ms + ' · ' + convoEffortNow() + ' effort' + (c.frame && c.frame.roleLook ? ' · ' + c.frame.roleLook : '');   // (how the card was recognised stays readable in a screenshot)
+    const sw = c.t.shown ? ' · card → line ' + ((c.t.shown - c.t.t0) / 1000).toFixed(1) + ' s' + (c.t.head ? ', ' + c.t.head : '') : '';   // what the switch took, from the picture changing to the first line on screen
+    answerMeta.textContent = 'Role play · ' + c.role + ' · turn ' + c.turns + ms + ' · ' + convoEffortNow() + ' effort' + (c.fast ? ', fast mode' : '') + sw + (c.frame && c.frame.roleLook ? ' · ' + c.frame.roleLook : '');   // (how the card was recognised stays readable in a screenshot)
     copyBtn.hidden = false; $('readBtn').hidden = true;
   }
   // The card's briefing below the line, small: each label on a line of its own, its closing cue (which has done its
@@ -3527,6 +3677,7 @@
   function endConvo(reason) {
     const c = convo; if (!c || c.ended) return;
     c.ended = true;
+    if (c.switchFrame && headStart && headStart.frame === c.switchFrame) headStartDrop('the role play ended');   // (the first line fetched for a card that was waiting: the wait is over with nothing taken)
     clearTimeout(c.timer); c.timer = 0; clearInterval(c.ticker); c.ticker = 0; c.switchTo = null; c.switchFrame = null;
     if (c.inFlight) { const f = c.inFlight; c.inFlight = null; if (f.done && f.shown && lineText(f.text)) { c.history.push({ role: 'user', text: f.userText }); c.history.push({ role: 'assistant', text: lineText(f.text) }); c.turns++; } else { try { f.ctrl.abort(); } catch (e) {} } }
     convoCloseLine(c, lineState(c.line, Date.now()));
@@ -3535,7 +3686,7 @@
     const target = (listening && story) ? story : (stories.length ? stories[stories.length - 1] : null);
     if (target && c.startedAt && c.history.length > 1) {
       const note = { id: 'rp_' + Date.now().toString(36), at: c.startedAt, tag: 'RP-' + String((target.visuals || []).length + 1).padStart(3, '0'), question: '',
-        caption: 'Role play as the ' + c.role + ' (' + convoClock() + ', ' + c.turns + ' turns)', sig: '', text: ('Role play — the ' + c.role + '\'s lines by Claude; heard: ' + c.counterpart.replace(/ \(.*\)$/, '') + ' · ' + convoClock() + '\n\n' + convoTranscript(c)).slice(0, 6000), rv: 1 };
+        caption: 'Role play as the ' + c.role + ' (' + convoClock() + ', ' + c.turns + ' turns)', sig: '', text: ('Role play — the ' + c.role + '\'s lines by Claude; heard: ' + c.counterpart.replace(/ \(.*\)$/, '') + ' · ' + convoClock() + (c.t.shown ? ' · ' + switchText(c.t) : '') + '\n\n' + convoTranscript(c)).slice(0, 6000), rv: 1 };
       target.visuals = (target.visuals || []).concat([note]);
       if (target === story) saveDraft(); else { target.updatedAt = Date.now(); saveStories(); scheduleSync(); }
     }
@@ -3543,6 +3694,196 @@
     // the card's briefing stays locked: another card (or task) brings the next role play by itself; "I'm ready" starts this one again
     setStatus('armed', 'Role play ended (' + reason + ') · ' + convoClock() + ' · ' + c.turns + ' turns · another card starts the next one by itself — "I\'m ready" for another go at this one');
   }
+  // ----- the head start: the first line asked for while the card is still being recognised -----
+  // The author, Dec 28: "The way it is right now is perfect! It would be only more ideal if we could make the switch
+  // between roles even way way faster while keeping the same effort as right now". Between another card coming
+  // into view and its first line stand the quick look (which card is this? a second or so on the phone) and then
+  // the model thinking the line through at the role play's effort — one after the other. The thinking cannot be
+  // made shorter at the same effort (fast mode aside: fastWanted), but it need not WAIT for the look:
+  //   * under a role lock, a picture the watch does not know that has come to rest (frame.novel — the watch's own
+  //     reason to look; not its second look at a picture judged "nothing to read") is, more often than not, the next
+  //     card — also a card of the SAME layout as the locked one, which differs from it in a few cells only — so its
+  //     first line is asked for in the same moment as the look (snapGo → headStartGo), by a request that names no
+  //     role: the model reads the role off the card and says so on the
+  //     reply's first line ("ROLE: Doctor"), the spoken line follows. The look then decides as it always did. A new
+  //     card: startConvo takes the request over as the role play's first line (headStartTake) — its thinking a
+  //     look's length ahead — provided the ROLE line agrees with the role the look read (roleAgrees; a line written
+  //     for another role, or with no ROLE line, is let go unseen and the line asked for the usual way, by name).
+  //     Anything else — the same card moved, a desk, a question: the request is aborted (headStartAfter). Nothing
+  //     of it reaches the screen before the look has said "a new card";
+  //   * a new card that WAITS for a line being read out (convo.switchTo) has its first line fetched during the
+  //     wait (decideRole → headStartGo, with the card as the look read it): it is there the moment the reading stops;
+  //   * metered (headBudget*): HS_BUCKET in hand, one more every HS_REFILL ms; after HS_MISSES in a row for nothing
+  //     (a phone being moved about, a card being scrolled) none until a look has found a new card again, or
+  //     HS_REARM ms have passed. A head start for nothing costs the picture read once by the model — a few cents;
+  //   * not for a picture whose card's first line is remembered (openers: nothing to fetch), not in Answers only,
+  //     not under "Lens, hold", not when switched off (S.convoHead).
+  const HS_BUCKET = 3, HS_REFILL = 15000;   // head starts in hand at once; one more every so many ms
+  const HS_MISSES = 3, HS_REARM = 90000;    // this many in a row for nothing: none until a look has found a new card again — or this long has passed
+  const HS_MAX_MS = 15000;                  // a head start that nobody has taken over or let go for this long is let go (a backstop: the look itself is given up after LOOK_TIMEOUT_MS)
+  const headBudgetNew = () => ({ tokens: HS_BUCKET, tokAt: 0, misses: 0, missAt: 0 });
+  // may a first line be asked for ahead of the look, now? Taken from the budget when so.
+  function headBudgetTake(b, now) {
+    if (b.tokAt) b.tokens = Math.min(HS_BUCKET, b.tokens + (now - b.tokAt) / HS_REFILL);
+    b.tokAt = now;
+    if (b.misses >= HS_MISSES && now - b.missAt < HS_REARM) return false;
+    if (b.tokens < 1) return false;
+    b.tokens -= 1;
+    return true;
+  }
+  // what the look made of the picture: hit — a new card (with a head start or without: the picture's changes are
+  // cards again; a head start that was USED goes back into the meter — cards shown one after the other all get
+  // theirs); else a head start that was for nothing
+  function headBudgetSaw(b, hit, now, used) { if (hit) { b.misses = 0; if (used) b.tokens = Math.min(HS_BUCKET, b.tokens + 1); } else { b.misses++; b.missAt = now; } }
+  // The role the head start's reply names against the role the quick look read off the same card. The same role when
+  // the words agree — case, articles and a qualifier aside ("Doctor" / "the doctor" / "Junior Doctor"; a GP is a
+  // doctor) — and the role itself, its last word, is the same ("Patient" is not "Patient's mother").
+  const ROLE_CANON = { gp: 'doctor', physician: 'doctor', dr: 'doctor', mum: 'mother', mom: 'mother', dad: 'father', caregiver: 'carer' };
+  const roleWords = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter((w) => w && !/^(the|a|an|s|card|role|candidate|roleplayer)$/.test(w)).map((w) => ROLE_CANON[w] || w);
+  function roleAgrees(a, b) {
+    const A = roleWords(a), B = roleWords(b);
+    if (!A.length || !B.length || A[A.length - 1] !== B[B.length - 1]) return false;
+    const s = A.length <= B.length ? A : B, l = s === A ? B : A;
+    return s.every((w) => l.includes(w));
+  }
+  // The rules for a first line asked for BEFORE the card has been recognised: a turn's own rules (convoRules) with
+  // the role left for the model to read off the card — and to name on the reply's first line, where the page checks
+  // it. `card`: what a look has already read off it (a card that waits for a line to be read out), else null.
+  function headRules(card) {
+    const c = { role: 'character', counterpart: 'the other party in the conversation (the doctor or nurse for a patient\'s, relative\'s or carer\'s card; the patient, or the relative or carer the card describes, for a doctor\'s or nurse\'s card)', brief: '', card: card || null };
+    return 'WHICH ROLE. The photo that opens this conversation is a role card from a spoken role-play practice. It is written for ONE participant and names that participant\'s role in its heading or first lines ' +
+      '(DOCTOR, NURSE, PATIENT, CARER, PARENT, RELATIVE, PHARMACIST … — often beside "Candidate Card" or "Roleplayer Card"). YOU play that role: the one the card is written for and whose tasks it lists — "the character" in everything below. ' +
+      (card && card.role ? 'A first look read the role as "' + card.role + '". ' : '') +
+      'The FIRST line of this reply is exactly "ROLE: " plus that role as the card names it, in one or two words (for example "ROLE: Patient"); the character\'s opening line follows on the next line, and nothing else. ' +
+      'Only this first reply carries a ROLE line. If the photo shows no role-play card at all, reply with the single line "ROLE: none".\n\n' + convoRules(c);
+  }
+  // … and its one message: the card, and the cue for the opening line
+  function headMessages(frame, minutes) {
+    return [{ role: 'user', content: [
+      { type: 'text', text: 'This is the role card. You play the role it is written for; I play the other party.' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: frame.b64 } },
+      { type: 'text', text: '[The role play begins. First the line "ROLE: " plus the role you play, as the card names it. Then, on the next line, open the conversation with your first line in that role — greet the other party or begin as the situation calls for, in one or two sentences.]\n\n[Elapsed 0:00 of about ' + minutes + ' minutes.]' } ] }];
+  }
+  // The head start's reply as it streams (f.head.raw): its first line names the role, the spoken line follows.
+  // → true when f.text holds (more of) the spoken line. The role is laid against the card's the moment both are known
+  // (here once the role play has taken the request over; else in headStartTake): a line for another role is never shown.
+  function headText(f) {
+    const h = f.head;
+    if (!h.read) {
+      const lead = h.raw.length - h.raw.replace(/^\s+/, '').length, nl = h.raw.indexOf('\n', lead);
+      if (nl < 0 && h.raw.length - lead < 80) return false;   // (a ROLE line is short: this much with no line break is not one)
+      const m = /^[\s*_#>]*ROLE[*_]*:[*_ \t]*(.*)$/i.exec(nl < 0 ? h.raw : h.raw.slice(0, nl));
+      h.read = true; h.role = m ? m[1].replace(/[*_`"“”]/g, '').replace(/[.\s]+$/, '').trim() : '';
+      h.skip = nl < 0 ? 0 : nl + 1; h.ok = !!m && nl >= 0 && !!h.role && !/^none$/i.test(h.role);
+      if (f.c && !headRoleOk(f.c, f)) return false;
+    }
+    if (!h.ok) return false;
+    f.text = h.raw.slice(h.skip).replace(/^\s+/, '');
+    return !!f.text;
+  }
+  // A card's first line, remembered for the session: when that card comes back into view — the patient's card again
+  // after the doctor's — its role play opens with the line AT ONCE, no request and nothing to wait for (the same
+  // line, thought through by the same model at the same effort when it was first asked for). "I'm ready" — another
+  // go at the card on screen — asks for a fresh one all the same, which then takes its place.
+  const OPENERS_MAX = 8;
+  function openerFor(list, card, effort, model) { for (let i = list.length - 1; i >= 0; i--) { const o = list[i]; if (o.effort === effort && o.model === model && sameCard(card, o.card)) return o; } return null; }
+  function openerKeep(list, card, fine, text, effort, model, now) {
+    if (!card || !text) return;
+    const i = list.findIndex((o) => sameCard(card, o.card)); if (i >= 0) list.splice(i, 1);
+    list.push({ card, fine: fine || null, text, effort, model, at: now }); if (list.length > OPENERS_MAX) list.shift();
+  }
+  // What a switch took, in a line — from the picture changing (t0) to the role's first line on screen: "card → line
+  // 3.2 s (at rest 0.4 · recognised 1.7 · first word 3.0) · head start · fast mode". `who`: with the role in front.
+  function switchText(t, who) {
+    const s = (ms) => (Math.max(0, ms) / 1000).toFixed(1), bits = [];
+    if (t.rest && t.rest > t.t0) bits.push('at rest ' + s(t.rest - t.t0));
+    if (t.back) bits.push('recognised ' + s(t.back - t.t0));
+    if (t.first) bits.push('first word ' + s(t.first - t.t0));
+    return (who && t.role ? t.role + ' — ' : '') + 'card → line ' + (t.shown ? s(t.shown - t.t0) + ' s' : '…') + (bits.length ? ' (' + bits.join(' · ') + ')' : '') + (t.head ? ' · ' + t.head : '') + (t.fast ? ' · fast mode' : '');
+  }
+  // ----- the head start, on the page -----
+  let headStart = null;   // { frame, f, at, card } — a first line on its way that no role play has taken over yet
+  const headBudget = headBudgetNew();
+  let headStats = { asked: 0, used: 0, dropped: 0, why: '' };   // this session's, for the diagnostics
+  const openers = [];     // this session's first lines, each with its card (openerFor)
+  const switchLog = [];   // the last switches, timed (diagnostics)
+  // a picture that IS the card of a remembered first line, cell for cell (a card of the same layout with other print
+  // differs in a few cells in a hundred, the same card on a phone that has not moved in none): nothing to fetch ahead
+  const OPENER_LIKE = 0.006;
+  const fineLike = (a, b) => !!a && !!b && a.length === b.length && fineDiff(a, b).frac < OPENER_LIKE;
+  const openerLike = (fine) => openers.some((o) => fineLike(o.fine, fine));
+  // may the first line be asked for now, beside the look? (a picture the watch does not know, under a role lock)
+  function headStartDue(frame) {
+    if (S.convoHead === false || S.roleAuto === false || S.answersOnly || heldByVoice || !running) return false;
+    if (!roleLock || roleLock.kind !== 'role' || !frame.b64) return false;
+    if (fineLike(roleLock.frame && roleLock.frame.fine, frame.fine)) return false;   // the locked card itself, back in view as it was photographed (something else had passed in front of it)
+    if (openerLike(frame.fine)) return false;
+    return headBudgetTake(headBudget, Date.now());
+  }
+  function headStartGo(frame, card, why) {
+    if (!frame || !frame.b64 || !S.key) return;
+    if (headStart) { if (headStart.frame === frame) return; headStartDrop('a newer picture'); }
+    const effort = convoEffortNow();   // the role play's own effort: the line is thought through exactly as it would be after the look
+    const body = { model: S.model, max_tokens: convoTokens(effort, 1), stream: true, output_config: { effort },
+      system: [{ type: 'text', text: headRules(card) }], messages: headMessages(frame, Math.max(1, parseFloat(S.convoMinutes) || 5)) };
+    if (fastWanted(true)) body.speed = 'fast';
+    const f = { ctrl: new AbortController(), text: '', userText: '', provisional: false, shown: false, kept: false, cont: false, done: false, startedAt: Date.now(), firstAt: 0, stop: '', c: null, first: true, fast: false,
+      head: { raw: '', read: false, ok: false, role: '', skip: 0, why }, gone: false };
+    headStart = { frame, f, at: f.startedAt, card: card || null };
+    frame.headAsked = true; headStats.asked++;
+    lineRun(f, body);
+  }
+  // let go: nobody will take it over
+  function headStartDrop(why) {
+    const hs = headStart; if (!hs) return;
+    headStart = null;
+    hs.f.gone = true; try { hs.f.ctrl.abort(); } catch (e) { /* already over */ }
+    headStats.dropped++; headStats.why = why;
+  }
+  // startConvo: is a head start on its way for this card's picture? → its request, to go on as the role play's first
+  // line — unless it failed, or has already named another role than the card's
+  function headStartTake(frame, role) {
+    const hs = headStart;
+    if (!hs || hs.frame !== frame) return null;
+    const f = hs.f, bad = f.gone ? 'let go' : headWrong(f.head, role) || (f.failed ? 'its request failed' : '');
+    if (bad) { headStartDrop(bad); return null; }
+    headStart = null; headStats.used++;
+    return f;
+  }
+  // what is wrong with the head start's ROLE line for a card of this role ('' — nothing, or it is not in yet)
+  const headWrong = (h, role) => !h.read ? '' : !h.ok ? (/^none$/i.test(h.role) ? 'it saw no role card' : 'no ROLE line') : roleAgrees(h.role, role) ? '' : 'it read the role as ' + h.role;
+  // (taken over, and its ROLE line arrives:) the role it names against the card's. If they differ the line is let go
+  // unseen and asked for again the usual way, by name.
+  function headRoleOk(c, f) {
+    const bad = headWrong(f.head, c.role);
+    if (!bad) return true;
+    if (c.inFlight !== f) return false;
+    c.inFlight = null; f.gone = true; try { f.ctrl.abort(); } catch (e) { /* already over */ }
+    headStats.used--; headStats.dropped++; headStats.why = bad;
+    c.t.head = 'head start let go (' + headStats.why + ')'; c.t.asked = 0;
+    c.pending = START_CUE(c.role); convoSend();
+    return false;
+  }
+  // The look for `frame` is back and decideRole has acted on it. A head start for that picture has by now been
+  // taken over (startConvo), or waits with its card for a line to be read to its end — in every other case it was
+  // for nothing and is let go. The budget learns: a new card found, or a head start for nothing.
+  function headStartAfter(frame) {
+    const waiting = !!(convo && convo.switchTo && convo.switchFrame === frame);
+    const took = waiting || !!(roleLock && roleLock.kind === 'role' && roleLock.frame === frame);
+    if (headStart && headStart.frame === frame && !waiting) headStartDrop(took ? 'not needed' : 'not a new card');
+    if (took) headBudgetSaw(headBudget, true, Date.now(), !!frame.headAsked); else if (frame.headAsked) headBudgetSaw(headBudget, false, Date.now());
+  }
+  // a backstop: a head start that nothing took over or let go (its card neither recognised nor waiting)
+  function headStartSweep(now) {
+    if (headStart && now - headStart.at > HS_MAX_MS && !roleCheckBusy && !(convo && convo.switchTo && convo.switchFrame === headStart.frame)) headStartDrop('nobody took it');
+  }
+  // the role's first line is on screen: what the switch took, kept for the meta line, the saved role play and the diagnostics
+  function switchDone(c) {
+    if (c.t.shown) return;
+    c.t.shown = Date.now(); c.t.role = c.role;
+    switchLog.push(Object.assign({}, c.t)); if (switchLog.length > 6) switchLog.shift();
+  }
+
   async function roleCardCheck(frame, lockedFrame) {
     const ask = 'a SPEAKING role-play card: a card or page that gives a SETTING, names a role for the reader to play in a conversation (for example DOCTOR, ' +
       'PATIENT, CARER, NURSE, PARENT, RELATIVE, PHARMACIST — often headed "Roleplayer Card" or "Candidate Card") and lists a TASK or tasks for that role to do in the conversation';
@@ -3722,7 +4063,7 @@
     // A decision that was waiting — another card until the reading stops, something else until it has stayed —
     // belongs to its picture: a newer look means that picture is no longer the one in view. It is dropped, and its
     // picture forgotten, so that it is looked at afresh when it comes back.
-    if (convo && convo.switchTo && convo.switchFrame !== frame) { cardWatchForget(cw, convo.switchFrame && convo.switchFrame.fine); convo.switchTo = null; convo.switchFrame = null; if (convoActive()) convoNote(convo); }
+    if (convo && convo.switchTo && convo.switchFrame !== frame) { cardWatchForget(cw, convo.switchFrame && convo.switchFrame.fine); if (headStart && headStart.frame === convo.switchFrame) headStartDrop('the card went out of view'); convo.switchTo = null; convo.switchFrame = null; if (convoActive()) convoNote(convo); }
     if (otherTimer && otherFrame !== frame) { clearTimeout(otherTimer); otherTimer = 0; cardWatchForget(cw, otherFrame && otherFrame.fine); otherFrame = null; }
     const twice = !!(r && r.card && roleLock && roleLock.kind === 'role' && sameCard(r.card, roleLock.card));
     if (twice) r = { same: true };
@@ -3741,6 +4082,8 @@
       // (only while words of the line are still coming: a line begun and broken off does not hold the next card back)
       if (convoReadingNow(convo, Date.now())) {
         convo.switchTo = () => { if (running) decideRole(frame, source, r); }; convo.switchFrame = frame;
+        // the new card's first line is fetched WHILE the line on screen is read to its end: it is there the moment the reading stops
+        if (r.card && S.convoHead !== false && !heldByVoice && !openerFor(openers, r.card, convoEffortNow(), S.model)) headStartGo(frame, r.card, 'wait');
         skippedSince = frameNo; setStatus('armed', (r.card ? 'Another card (' + r.card.role + ')' : 'Another task') + ' is in view — it takes over the moment you stop reading');
         convoNote(convo);
         return;
@@ -4115,7 +4458,8 @@
       // A role card's first line is asked for in the same moment (startConvo, one picture): it goes first on the
       // wire, the briefing — several pictures heavy — a moment after it, so that on a slow connection the two
       // uploads do not share it and the line is not the one kept waiting.
-      if (scene) await new Promise((r) => setTimeout(r, BRIEF_AFTER_MS));
+      // (asked for ahead of the look — a head start — the line has had its lead already)
+      if (scene) { const lead = headStart && headStart.frame === frame ? Date.now() - headStart.at : 0; if (lead < BRIEF_AFTER_MS) await new Promise((r) => setTimeout(r, BRIEF_AFTER_MS - lead)); }
       // the model in force and — for anything but a role card's briefing — the effort in force go in at the door;
       // a model that turns the request down gives way to the next in line and the request goes again
       const res = await claudeFetch(body, req.ctrl.signal, !scene);
@@ -4610,6 +4954,9 @@
     $('roleAuto').checked = S.roleAuto !== false;
     $('answersOnly').checked = !!S.answersOnly;
     $('convoEffort').value = S.convoEffort || 'high';
+    $('convoSpeed').value = S.convoSpeed || 'first';
+    $('convoHead').checked = S.convoHead !== false;
+    speedLine();
     $('convoMinutes').value = S.convoMinutes || 5;
     $('convoPause').value = S.convoPause || 0.6;
     $('sceneCharacter').value = S.sceneCharacter || '';
@@ -4676,6 +5023,8 @@
     S.roleAuto = $('roleAuto').checked;
     setAnswersOnly($('answersOnly').checked, true);
     S.convoEffort = $('convoEffort').value || 'high';
+    S.convoSpeed = $('convoSpeed').value || 'first';
+    S.convoHead = $('convoHead').checked;
     S.convoMinutes = clamp(parseFloat($('convoMinutes').value) || 5, 1, 20);
     S.convoPause = clamp(parseFloat($('convoPause').value) || 0.6, 0.3, 5);
     S.sceneCharacter = $('sceneCharacter').value.trim();
@@ -5315,7 +5664,7 @@
     const cmd = parseCommand(text);
     // the live role play starts by itself with the card's briefing; "I'm ready" starts ANOTHER go at a card whose role
     // play is over. While it runs, what is said either reads the line on screen or is the other party's turn (convoSaid).
-    if (!cmd && roleLock && roleLock.kind === 'role' && roleLock.text && !convoActive() && READY_RE.test(text)) { story.finals.push({ t: Math.round((Date.now() - story.startedAt) / 1000), text }); saveDraft(); startConvo(); return; }
+    if (!cmd && roleLock && roleLock.kind === 'role' && roleLock.text && !convoActive() && READY_RE.test(text)) { story.finals.push({ t: Math.round((Date.now() - story.startedAt) / 1000), text }); saveDraft(); startConvo(true); return; }
     if (convoActive()) {
       if (cmd && (cmd.kind === 'next' || cmd.kind === 'endplay')) { endConvo('ended by you'); heldByVoice = false; lastSpokenAt = 0; return; }   // the camera looks again at once
       if (cmd && cmd.kind === 'stop') { if (running) stop(); else stopStory(true); return; }
@@ -5327,7 +5676,7 @@
       }
       return;   // the reader's own commands (hold, again, slower…) mean nothing here
     }
-    if (cmd && cmd.kind === 'ready') { if (roleLock && roleLock.kind === 'role' && roleLock.text) startConvo(); else showBanner('Show a role card first — its role play starts by itself.', 'note'); return; }
+    if (cmd && cmd.kind === 'ready') { if (roleLock && roleLock.kind === 'role' && roleLock.text) startConvo(true); else showBanner('Show a role card first — its role play starts by itself.', 'note'); return; }
     if (cmd && cmd.kind === 'endplay') return;
     if (cmd && cmd.kind === 'answer') {   // a question over tabs, with tabs still to tap: answered with the tabs in hand
       if (tabSet && tabSet.question && !tabSet.question.answered) tabsAnswer('voice');

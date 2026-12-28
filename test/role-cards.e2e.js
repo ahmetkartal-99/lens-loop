@@ -77,7 +77,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
   DESCRIBE.mcq = 'ANSWER: Q1: C) Pneumonia\n\nThe findings fit a lobar pneumonia.';   // the question's label in front, as models write it
 
   let scene = 'desk', card1Looks = 0, lockedRole = '';
-  const main = [], roleBodies = [], looks = [], turns1 = [];
+  const main = [], roleBodies = [], looks = [], turns1 = [], heads1 = [];
   await page.route('https://api.anthropic.com/v1/messages', async (route) => {
     const body = JSON.parse(route.request().postData());
     const ut = textOf(body.messages[0].content);
@@ -93,6 +93,12 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
         looks.push({ scene, kind: 'single', answer });
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: [{ type: 'text', text: answer }], usage: { input_tokens: 1500, output_tokens: 20 } }) });
+    }
+    if (/^WHICH ROLE\./.test(sysText(body.system))) {   // a head start: the first line of what may be the next card, asked for beside the quick look — the role left for the model to name on the reply's first line
+      const c = CARDS[scene], cue = body.messages[0].content[body.messages[0].content.length - 1].text;
+      heads1.push(scene);
+      if (c) turns1.push({ role: c.role, text: cue, head: true });   // (for a card it is that role play's opening request; for anything else the page lets it go)
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse(c ? 'ROLE: ' + c.role + '\n' + (OPENERS[c.role] || 'Yes.') : 'ROLE: none') }).catch(() => {});
     }
     const turn = /You are playing the (\w+) in a spoken role-play practice/.exec(sysText(body.system));   // a turn of the role play (it starts by itself)
     if (turn) { turns1.push({ role: turn[1], text: body.messages[body.messages.length - 1].content }); return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse(OPENERS[turn[1]] || 'Yes.') }).catch(() => {}); }
@@ -477,7 +483,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     };
     const replyFor = (role, text) => role === 'Doctor' ? REPLIES.doctor : /^\[The role play begins/.test(text) ? REPLIES.opener : /worried/.test(text) ? REPLIES.worried : /I understand/.test(text) ? REPLIES.understand : /Any other questions/.test(text) ? REPLIES.other : 'Yes.';
     let scene5 = 'card1', locked5 = '';
-    const main5 = [], looks5 = [], turns = [];
+    const main5 = [], looks5 = [], turns = [], heads5 = [];
     const fulfil = (route, opts) => route.fulfill(opts).catch(() => {});   // the page may have dropped the request meanwhile (a folded-in sentence)
     await p5.route('https://api.anthropic.com/v1/messages', async (route) => {
       const body = JSON.parse(route.request().postData());
@@ -487,6 +493,12 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
         const answer = paired ? (CARDS[scene5] ? (CARDS[scene5].role === locked5 ? 'SAME' : CARDS[scene5].line.replace(/^CARD/, 'NEW')) : 'NONE') : (CARDS[scene5] ? CARDS[scene5].line : 'NONE');
         looks5.push(scene5 + ':' + answer.split(' |')[0]);
         return fulfil(route, { status: 200, contentType: 'application/json', body: JSON.stringify({ content: [{ type: 'text', text: answer }], usage: { input_tokens: 1500, output_tokens: 20 } }) });
+      }
+      if (/^WHICH ROLE\./.test(st)) {   // a head start (see above): for a card, that role play's opening request
+        const c = CARDS[scene5], cue = body.messages[0].content[body.messages[0].content.length - 1].text;
+        heads5.push(scene5);
+        if (c) turns.push({ role: c.role, body, at: Date.now(), text: cue, head: true });
+        return fulfil(route, { status: 200, contentType: 'text/event-stream', body: sse(c ? 'ROLE: ' + c.role + '\n' + replyFor(c.role, cue) : 'ROLE: none') });
       }
       const turn = /You are playing the (\w+) in a spoken role-play practice/.exec(st);
       if (turn) {
@@ -589,7 +601,8 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     await go5('card2');
     await p5.waitForTimeout(10000);
     assert(main5.join() === 'role:Patient,role:Doctor' && /Arrange a follow-up chest X-ray/.test(await shown5()), '5e. the Doctor card in view brought its briefing (' + main5.join() + ')');
-    assert(turns.length === before5e + 1 && turns[before5e].role === 'Doctor' && /The user plays the patient/.test(turns[before5e].body.system[0].text) && /^\[The role play begins/.test(turns[before5e].text), '5e. and its role play, Claude as the Doctor and the other party the patient — nothing said, nothing tapped (' + (turns.length - before5e) + ' new request)');
+    assert(turns.length === before5e + 1 && turns[before5e].role === 'Doctor' && /^\[The role play begins/.test(turns[before5e].text), '5e. and its role play, Claude as the Doctor — nothing said, nothing tapped (' + (turns.length - before5e) + ' new request)');
+    assert(turns[before5e].head && /^WHICH ROLE\./.test(turns[before5e].body.system[0].text) && /a doctor's or nurse's card/.test(turns[before5e].body.system[0].text), '5e. … its first line asked for beside the quick look (a head start): the role is read off the card, the other party follows from it');
     assert((await panel5()).line === REPLIES.doctor, '5e. the Doctor\'s opening line in the panel');
     await say('Lens, next', true);
     await p5.waitForTimeout(400);
@@ -599,6 +612,7 @@ const DESCRIBE = { desk: 'ANSWER: An empty desk\n\nA grey surface, nothing to re
     await say("I'm ready", true);
     await p5.waitForTimeout(1500);
     assert(turns.length === before5e + 2 && turns[turns.length - 1].role === 'Doctor' && /^\[The role play begins/.test(turns[turns.length - 1].text) && (await panel5()).line === REPLIES.doctor && !(await panel5()).end, '5e. "I\'m ready" starts another go at the same card (' + (turns.length - before5e) + ' requests)');
+    assert(!turns[turns.length - 1].head && /You are playing the Doctor/.test(turns[turns.length - 1].body.system[0].text) && /The user plays the patient/.test(turns[turns.length - 1].body.system[0].text), '5e. … with a fresh first line, asked for by name: Claude as the Doctor, the other party the patient (not the line remembered from the first go)');
     await say('Lens, next', true);
     await p5.waitForTimeout(400);
     assert(/Role play ended \(ended by you\)/.test(await status5()), '5e. and "Lens, next" ends that one (' + await status5() + ')');

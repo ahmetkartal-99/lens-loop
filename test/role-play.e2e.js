@@ -25,6 +25,16 @@
 //      still on its way and the briefing fills in below it; back to the first card in the middle of a line: it
 //      waits only while words keep coming, then takes over with its briefing from memory; a quick look that never
 //      comes back is given up and asked again.
+//   E–G. THE SWITCH, FASTER AT THE SAME EFFORT (the author, Dec 28: "The way it is right now is perfect! It would be
+//      only more ideal if we could make the switch between roles even way way faster while keeping the same effort
+//      as right now"). E: the HEAD START — the first line asked for in the same moment as the quick look (here a
+//      look of 1.2 s and a line of 0.4 s, side by side), nothing shown before the look's verdict, the line up with
+//      it; head starts for nothing let go unseen and pausing after three in a row; a reply written for another
+//      role never shown; a card that waits for a line being read has its first line fetched during the wait.
+//      (Parts A and D show the rest: the line fetched while a line was read, D3 the head start for a card of the
+//      same layout, D5 a card back in view opening with its remembered line and no request.) F: FAST MODE turned
+//      down — its own rate limit (429), a model or account without it (400): the same request again at once at
+//      standard speed, the model not stepped back from. G: both switched off — everything as in the build before.
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
@@ -52,10 +62,16 @@ const CARDS = {
   card2: { role: 'Doctor', line: 'CARD | Doctor | Medical ward in a hospital | Advise the patient about going home and arrange a follow-up chest' },
 };
 CARDS.tplA = CARDS.card1; CARDS.tplB = CARDS.card2;   // the same two cards as pages of print in ONE layout (part D)
+CARDS.card3 = { role: 'Nurse', line: 'CARD | Nurse | Outpatient clinic | Explain to the patient how to use the new inhaler and check their' };
+CARDS.card5 = { role: 'Carer', line: 'CARD | Carer | Home visit | Tell the nurse that your father has not been eating and is' };
+CARDS.card4 = { role: 'Pharmacist', line: 'CARD | Pharmacist | Community pharmacy | Advise the customer on taking the new tablets with food each morning' };
 const BRIEFS = {
   Patient: 'ANSWER: Worried about going home\nROLE: Patient\n\n**Setting:** Medical ward in a hospital.\n**Talking to:** the doctor on the ward round.\n**Background:** A 54-year-old admitted with pneumonia, told they can go home today; still weak and scared to go home.\n**Tasks:**\n- Explain that you are very worried about going home\n- Ask what to look out for\n- Ask about the antibiotics\n- Agree to a follow-up\n\n*The role play starts by itself — the Patient\'s lines follow, one at a time.*',
   Doctor: 'ANSWER: Discharge advice after pneumonia\nROLE: Doctor\n\n**Setting:** Medical ward in a hospital.\n**Talking to:** the patient, 54, going home today after pneumonia.\n**Background:** Admitted five days ago; improving; discharge today with oral antibiotics.\n**Tasks:**\n- Advise the patient about going home\n- Explain what to look out for\n- Arrange a follow-up chest X-ray\n- Reassure about recovery\n\n*The role play starts by itself — the Doctor\'s lines follow, one at a time.*',
 };
+BRIEFS.Nurse = 'ANSWER: Teaching inhaler technique\nROLE: Nurse\n\n**Setting:** Outpatient clinic.\n**Talking to:** the patient, newly prescribed an inhaler.\n**Background:** A patient with asthma who has never used an inhaler.\n**Tasks:**\n- Explain to the patient how to use the new inhaler\n- Check their technique\n- Explain when to come back\n- Answer questions\n\n*The role play starts by itself — the Nurse\'s lines follow, one at a time.*';
+BRIEFS.Pharmacist = 'ANSWER: New tablets at the pharmacy\nROLE: Pharmacist\n\n**Setting:** Community pharmacy.\n**Talking to:** the customer collecting a new prescription.\n**Background:** A customer starting a new tablet, unsure how to take it.\n**Tasks:**\n- Advise the customer on taking the new tablets with food\n- Explain the side effects\n- Check other medicines\n- Say when to see the doctor\n\n*The role play starts by itself — the Pharmacist\'s lines follow, one at a time.*';
+BRIEFS.Carer = 'ANSWER: A father who is not eating\nROLE: Carer\n\n**Setting:** Home visit.\n**Talking to:** the community nurse.\n**Background:** You look after your father, 82, who has eaten little for a week.\n**Tasks:**\n- Tell the nurse that your father has not been eating\n- Ask what you can do\n- Ask about supplements\n- Agree to a review\n\n*The role play starts by itself — the Carer\'s lines follow, one at a time.*';
 const MCQ = 'ANSWER: C) Pneumonia\n\nThe findings fit a lobar pneumonia.';
 
 // One page with its camera, its dictation engine and its Claude: reply(role, lastUserText, turnNo) gives the role's line.
@@ -64,7 +80,7 @@ async function harness(port, startScene, reply, settings) {
   const ctx = await browser.newContext({ viewport: { width: 420, height: 860 } });
   await ctx.route('https://api.anthropic.com/v1/models**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":[],"has_more":false}' }));   // the page's look at Anthropic's model list stays off the network: an empty list, so the built-in model answers
   const page = await ctx.newPage();
-  const h = { browser, page, errors: [], main: [], looks: [], turns: [], scene: startScene, locked: '', sameDiff: 0, briefDelay: 0, hang: 0, hung: [] };
+  const h = { browser, page, errors: [], main: [], looks: [], turns: [], heads: [], refused: [], scene: startScene, locked: '', sameDiff: 0, briefDelay: 0, hang: 0, hung: [], lookDelay: 0, headDelay: 0, headRole: '', fastRefuse: null };
   page.on('pageerror', (e) => h.errors.push(String(e)));
   await ctx.addInitScript(([scene, extra]) => {
     // quietSec is left at its default (25 s): the "nothing changes while you talk" hold is in force all through
@@ -83,6 +99,10 @@ async function harness(port, startScene, reply, settings) {
       if (s === 'card1') { for (let y = 0; y < 480; y += 32) for (let x = 0; x < 640; x += 32) { g.fillStyle = ((x + y) / 32) % 2 ? '#c8c8c8' : '#3c3c3c'; g.fillRect(x, y, 32, 32); } }
       if (s === 'card2') { for (let y = 0; y < 480; y += 40) { g.fillStyle = (y / 40) % 2 ? '#e0e0e0' : '#202020'; g.fillRect(0, y, 640, 40); } }
       if (s === 'mcq') { for (let x = 0; x < 640; x += 40) { g.fillStyle = (x / 40) % 2 ? '#f0f0f0' : '#101010'; g.fillRect(x, 0, 40, 480); } }
+      if (s === 'card3') { for (let x = 0; x < 640; x += 80) { g.fillStyle = (x / 80) % 2 ? '#d0d0d0' : '#505050'; g.fillRect(x, 0, 80, 480); } g.fillStyle = '#f4f4f4'; g.fillRect(0, 200, 640, 60); }
+      if (s === 'card4') { g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#2c2c2c'; g.fillRect(0, 0, 320, 240); g.fillRect(320, 240, 320, 240); g.fillStyle = '#8c8c8c'; g.fillRect(250, 190, 140, 100); }
+      if (s === 'card5') { g.fillStyle = '#404040'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#e4e4e4'; for (let i = 0; i < 6; i++) g.fillRect(40 + i * 100, 60 + (i % 2) * 180, 70, 160); }
+      if (s === 'desk2') { g.fillStyle = '#6c6c6c'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#b4b4b4'; g.fillRect(90, 110, 170, 120); g.fillStyle = '#383838'; g.fillRect(400, 280, 150, 110); }   // another desk: things lying on it
       // two cards of ONE layout: a heading and sixteen lines of print in the same places — only how far each line runs differs
       if (s === 'page') { g.fillStyle = '#dcdcdc'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#4a4a4a'; for (let i = 0; i < 9; i++) g.fillRect(60 + i * 12, 40 + i * 44, 420 - i * 30, 22); }   // something else altogether
       if (s === 'tplA' || s === 'tplB') {
@@ -106,6 +126,11 @@ async function harness(port, startScene, reply, settings) {
   await page.route('https://api.anthropic.com/v1/messages', async (route) => {
     const body = JSON.parse(route.request().postData());
     const ut = textOf(body.messages[0].content), st = sysText(body.system);
+    // fast mode turned down (its own rate limit, or a model without it): the page has to ask again at standard speed
+    if (body.speed === 'fast' && h.fastRefuse && h.fastRefuse.n > 0) {
+      h.fastRefuse.n--; h.refused.push({ at: Date.now(), status: h.fastRefuse.status });
+      return fulfil(route, { status: h.fastRefuse.status, contentType: 'application/json', headers: h.fastRefuse.retry ? { 'retry-after': String(h.fastRefuse.retry), 'access-control-expose-headers': 'retry-after' } : {}, body: JSON.stringify({ type: 'error', error: { type: h.fastRefuse.status === 429 ? 'rate_limit_error' : 'invalid_request_error', message: h.fastRefuse.status === 429 ? 'fast mode rate limit reached' : 'speed: fast is not supported for this model' } }) });
+    }
     if (/haiku/.test(body.model)) {
       let answer;
       if (/SAME or DIFFERENT/.test(ut)) { answer = 'DIFFERENT'; h.sameDiff++; }
@@ -114,14 +139,27 @@ async function harness(port, startScene, reply, settings) {
         const paired = /Answer about the SECOND photo/.test(ut), c = CARDS[h.scene];
         const locked = (/It was read as: ROLE (\w+)/.exec(ut) || [])[1] || h.locked;   // the card the page holds locked, as the look itself names it (a briefing from memory makes no request to go by)
         answer = h.scene === 'mcq' ? 'CHOICE' : h.scene === 'page' ? (paired ? 'OTHER' : 'NONE') : !c ? 'NONE' : paired ? (c.role === locked ? 'SAME' : c.line.replace(/^CARD/, 'NEW')) : c.line;
-        h.looks.push({ scene: h.scene, answer: answer.split(' |')[0], at: Date.now(), paired, text: ut, imgs: body.messages[0].content.filter((c) => c.type === 'image').map((c) => c.source.data.length) });
+        const lk = { scene: h.scene, answer: answer.split(' |')[0], at: Date.now(), back: 0, paired, text: ut, imgs: body.messages[0].content.filter((c) => c.type === 'image').map((c) => c.source.data.length) };
+        h.looks.push(lk);
+        if (h.lookDelay) await new Promise((r) => setTimeout(r, h.lookDelay));   // a quick look that takes its second or so, as on a phone
+        lk.back = Date.now();
       }
       return fulfil(route, { status: 200, contentType: 'application/json', body: JSON.stringify({ content: [{ type: 'text', text: answer }], usage: { input_tokens: 1500, output_tokens: 20 } }) });
+    }
+    // a head start: the first line asked for beside the quick look, no role named — the reply names it on its first line
+    if (/^WHICH ROLE\./.test(st)) {
+      const c = CARDS[h.scene], cue = body.messages[0].content[body.messages[0].content.length - 1].text.split('\n\n[Elapsed')[0];
+      const hd = { at: Date.now(), back: 0, scene: h.scene, body, sys: st, cue, speed: body.speed || '' };
+      h.heads.push(hd);
+      if (h.headDelay) await new Promise((r) => setTimeout(r, h.headDelay));   // the model thinking the line through
+      hd.back = Date.now();
+      const role = h.headRole || (c ? c.role : '');
+      return fulfil(route, { status: 200, contentType: 'text/event-stream', body: sse(role ? 'ROLE: ' + role + '\n' + reply(c ? c.role : role, cue, -1) : 'ROLE: none') });
     }
     const turn = /You are playing the (\w+) in a spoken role-play practice/.exec(st);
     if (turn) {
       const last = body.messages[body.messages.length - 1].content;
-      const t = { role: turn[1], body, at: Date.now(), text: last, words: last.split('\n\n[Elapsed')[0] };
+      const t = { role: turn[1], body, at: Date.now(), text: last, words: last.split('\n\n[Elapsed')[0], speed: body.speed || '' };
       h.turns.push(t);
       return fulfil(route, { status: 200, contentType: 'text/event-stream', body: sse(reply(turn[1], t.words, h.turns.length)) });
     }
@@ -155,6 +193,10 @@ async function harness(port, startScene, reply, settings) {
   h.settings = () => page.evaluate(() => { try { return JSON.parse(localStorage.getItem('lensloop.settings') || '{}'); } catch (e) { return {}; } });
   h.notes = () => page.evaluate(() => { try { return ((JSON.parse(localStorage.getItem('lensloop.draft') || 'null') || {}).visuals || []).filter((v) => /^rp_/.test(v.id)).map((v) => v.text); } catch (e) { return []; } });
   h.until = (fn, arg, timeout) => page.waitForFunction(fn, arg, { timeout: timeout || 8000, polling: 50 }).then(() => true).catch(() => false);
+  h.meta = () => page.evaluate(() => (document.getElementById('answerMeta') || {}).textContent || '');
+  h.banner = () => page.evaluate(() => { const b = document.getElementById('banner'); return b && !b.hidden ? b.textContent : ''; });
+  // the Settings sheet's own account: the diagnostics box and the line on the role play's speed
+  h.diag = async () => { await page.click('#settingsBtn'); const d = await page.evaluate(() => ({ diag: document.getElementById('diagBox').value, speed: document.getElementById('speedNow').textContent, mode: document.getElementById('convoSpeed').value, head: document.getElementById('convoHead').checked })); await page.click('#cancelBtn'); return d; };
   h.wait = async (fn, timeout) => { const t = Date.now(); while (Date.now() - t < (timeout || 4000)) { if (fn()) return true; await new Promise((r) => setTimeout(r, 40)); } return !!fn(); };   // … for what the fake Claude has been asked (the briefing goes out a moment after the first line)
   h.briefIn = (re) => h.until((src) => new RegExp(src).test((document.querySelector('#answerBody .convo-brief') || {}).textContent || ''), re, 5000);   // the briefing has filled in below the line
   await page.goto(`http://127.0.0.1:${port}/index.html#key=sk-ant-test-0000`);
@@ -251,12 +293,19 @@ const lineIs = (text) => [(t) => { const e = document.querySelector('#answerBody
     await h.wait(() => h.main.some((m) => m.kind === 'role:Doctor'), 3000);
     const dReq = h.main.find((m) => m.kind === 'role:Doctor');
     assert(dReq && dReq.at - tRead < 4000, 'A6. at once, although speech was heard seconds before (the 25-second hold does not apply to a speaking task): ' + (dReq ? dReq.at - tRead : '?') + ' ms after the line was read');
-    assert(h.turns[h.turns.length - 1].role === 'Doctor' && /The user plays the patient/.test(h.turns[h.turns.length - 1].body.system[0].text), 'A6. Claude now writes the Doctor\'s lines; the other party is the patient');
+    const hd6 = h.heads[h.heads.length - 1];
+    assert(h.heads.length === 1 && hd6.scene === 'card2' && hd6.at < tRead && !h.turns.some((t) => t.role === 'Doctor'), 'A6. the Doctor\'s first line had been asked for while the Patient\'s line was still being read (a head start, ' + (hd6 ? tRead - hd6.at : '?') + ' ms before the reading ended): when the card took over there was nothing left to ask for (' + h.heads.length + ' head start, ' + h.turns.filter((t) => t.role === 'Doctor').length + ' Doctor turns)');
     const notes = await h.notes();
     assert(notes.length === 1 && /^Role play — the Patient's lines by Claude/.test(notes[0]) && /Heard \(the doctor or nurse\): How long have you felt like this\?/.test(notes[0]) && notes[0].includes('Patient: ' + R1) && !notes[0].includes(R2) && !/\[(?:Elapsed|The role play begins|No reply)/.test(notes[0]), 'A6. the Patient role play was saved as it was said — the unread line and the app\'s cues left out');
     assert(await h.briefIn('Talking to: the patient') && !/scared to go home/.test((await h.panel()).text), 'A6. the Doctor card\'s briefing is the one below the line now');
 
     // --- 2) a question comes into view during the Doctor's role play, right after speech: answered at once
+    await h.speak('Thank you. When can I leave?', 100);   // the other party answers in their own words: the Doctor's next turn
+    await h.wait(() => h.turns.some((t) => t.role === 'Doctor'), 3000);
+    const dT = h.turns[h.turns.length - 1], dM = dT.body.messages;
+    assert(dT.role === 'Doctor' && /The user plays the patient/.test(dT.body.system[0].text), 'A6. Claude now writes the Doctor\'s lines; the other party is the patient');
+    assert(dM.length === 3 && /^Thank you\. When can I leave\?/.test(dM[2].content) && dT.speed === '', 'A6. (the Doctor\'s first line was not read out before the other party spoke: here, where the lines are read out, it was never said and is not part of the dialogue — as before; this turn runs at standard speed)');
+    await p.waitForTimeout(1200);
     await h.speak('Good morning doctor.', 100);
     await p.waitForTimeout(1500);
     const tMcq = Date.now();
@@ -397,13 +446,18 @@ const lineIs = (text) => [(t) => { const e = document.querySelector('#answerBody
     assert(look && /It was read as: ROLE Patient — SETTING Medical ward in a hospital — tasks: Explain that you are very worried about going home; Ask what to look out for; Ask about the antibiotics; Agree to a follow-up\./.test(look.text) && /Shown smaller:/.test(look.text), 'D2. … with what is known of the locked card in words: its role, its setting and every task of its briefing (a view of the same card scrolled to its later tasks is still that card)');
     assert(h.sameDiff === sd0, 'D2. no "same or different?" look before it (' + (h.sameDiff - sd0) + ')');
     assert(flipped && tFlip - t0 < 2500, 'D3. the panel is the Doctor\'s ' + (tFlip - t0) + ' ms after the card appeared: the new role is on screen as soon as it is recognised');
-    const dBrief = h.main.find((m) => m.kind === 'role:Doctor' && m.at >= t0), dTurn = h.turns.find((t) => t.role === 'Doctor' && t.at >= t0);
-    assert(dBrief && dTurn && dBrief.at - dTurn.at >= 250 && dBrief.at - dTurn.at < 1500 && dTurn.at - t0 < 2500, 'D3. the Doctor\'s first line asked for ' + (dTurn ? dTurn.at - t0 : '?') + ' ms after the card appeared, its briefing ' + (dBrief && dTurn ? dBrief.at - dTurn.at : '?') + ' ms after the line (the line first on the wire)');
-    assert(dTurn && dTurn.body.output_config.effort === 'high' && dTurn.body.max_tokens >= 4000, 'D3. the line at HIGH effort, with room for the thinking (' + (dTurn ? dTurn.body.output_config.effort + ', max_tokens ' + dTurn.body.max_tokens : '') + ')');
+    const dBrief = h.main.find((m) => m.kind === 'role:Doctor' && m.at >= t0), dHead = h.heads.find((x) => x.at >= t0), dTurn = h.turns.find((t) => t.role === 'Doctor' && t.at >= t0);
+    assert(dHead && look && !dTurn && dHead.at - t0 < 1800 && Math.abs(dHead.at - look.at) < 250 && h.heads.length === 1, 'D3. THE HEAD START: the Doctor\'s first line was asked for ' + (dHead ? dHead.at - t0 : '?') + ' ms after the card appeared — in the same moment as the quick look (' + (dHead && look ? dHead.at - look.at : '?') + ' ms apart), not after it — and that one request is the line: none followed once the card was recognised (' + h.heads.length + ' head start, ' + (dTurn ? 1 : 0) + ' further request)');
+    assert(dHead && /^WHICH ROLE\./.test(dHead.sys) && !/You are playing the (?:Doctor|Patient)\b/.test(dHead.sys) && /"ROLE: " plus the role you play/.test(dHead.cue) && /HOW IT RUNS\./.test(dHead.sys) && /Stay in character/.test(dHead.sys), 'D3. it names no role — the card had not been recognised yet: the model reads the role off the card and names it on the reply\'s first line; the turn\'s own rules apply');
+    assert(dHead && dHead.body.messages.length === 1 && dHead.body.messages[0].content.filter((c) => c.type === 'image').length === 1, 'D3. it carries the card\'s photo, once');
+    assert(dHead && dHead.body.output_config.effort === 'high' && dHead.body.max_tokens >= 4000, 'D3. the line at HIGH effort, with room for the thinking — the same as any line of the role play (' + (dHead ? dHead.body.output_config.effort + ', max_tokens ' + dHead.body.max_tokens : '') + ')');
+    assert(dHead && dHead.speed === 'fast' && !dBrief.body.speed, 'D3. … and in fast mode (the first line after a card); the briefing is not');
+    assert(dBrief && dHead && dBrief.at - dHead.at >= 250 && dBrief.at - dHead.at < 1500, 'D3. its briefing was asked for ' + (dBrief && dHead ? dBrief.at - dHead.at : '?') + ' ms after the line (the line first on the wire)');
     assert(dBrief && dBrief.body.output_config.effort === 'low', 'D3. the briefing at low: read off the card');
-    assert(dTurn && /a first look read it as: SETTING Medical ward in a hospital — first task: Advise the patient about going home/.test(dTurn.body.system[0].text) && dTurn.body.messages[0].content.some((c) => c.type === 'image'), 'D3. the line is written from the card itself: its photo, and what the quick look read');
     assert(lineUp, 'D4. the Doctor\'s first line is on screen');
-    assert(dTurn && tLine - dTurn.at < 600, 'D4. … ' + (dTurn ? tLine - dTurn.at : '?') + ' ms after it was asked for: no pause is waited out for a line nobody\'s words set off');
+    assert(look && tLine - look.back < 600, 'D4. … ' + (look ? tLine - look.back : '?') + ' ms after the quick look said "another card": the line was there already, and no pause is waited out for a line nobody\'s words set off');
+    const metaD = await p.evaluate(() => (document.getElementById('answerMeta') || {}).textContent || '');
+    assert(/card → line \d+\.\d s, head start/.test(metaD) && /high effort, fast mode/.test(metaD), 'D4. the meta line says what the switch took and how: ' + metaD);
     assert(dBrief && tLine < dBrief.at + 2500 && /First task: Advise the patient about going home/.test(pn.text) && /briefing is being written/.test(pn.text) && !/Talking to: the patient/.test(pn.text), 'D4. … while the briefing (held back 3 s here) is still on its way: what the quick look read stands in below the line');
     assert(await h.until(() => /Talking to: the patient, 54/.test(document.getElementById('answerBody').textContent), null, 6000), 'D4. then the briefing fills in below the line');
     pn = await h.panel();
@@ -426,7 +480,11 @@ const lineIs = (text) => [(t) => { const e = document.querySelector('#answerBody
     const back = await h.until(...who('^Patient'), 6000);   // he stops in the middle of the line
     const tBack = Date.now();
     assert(back && tBack - tLast >= 1000 && tBack - tLast < 3500, 'D5. he stops in mid-line: the Patient card takes over ' + (tBack - tLast) + ' ms after his last word — not after the eight seconds a line begun is otherwise kept');
-    assert(await h.until(...lineIs(P0), 3000), 'D5. its first line follows');
+    const lineBack = await h.until(...lineIs(P0), 3000);
+    const tLineBack = Date.now();
+    assert(lineBack && tLineBack - tBack < 400, 'D5. its first line is on screen with it (' + (tLineBack - tBack) + ' ms): the line this card opened with earlier in the session, remembered');
+    assert(h.turns.filter((t) => t.at >= t1 && /^\[The role play begins/.test(t.words)).length === 0 && h.heads.filter((x) => x.at >= t1).length === 0, 'D5. … with no request at all: no first line asked for, no head start for a picture whose line is remembered (' + h.turns.filter((t) => t.at >= t1).length + ' turns, ' + h.heads.filter((x) => x.at >= t1).length + ' head starts)');
+    assert(/from memory/.test(await p.evaluate(() => (document.getElementById('answerMeta') || {}).textContent || '')), 'D5. the meta line says so');
     pn = await h.panel();
     assert(h.main.length === mainAt1 && /Talking to: the doctor on the ward round/.test(pn.text) && !/Talking to: the patient, 54/.test(pn.text), 'D5. its briefing came from memory — the Patient\'s, not the Doctor\'s, though the two cards share a fingerprint (' + h.mainKinds() + ')');
     assert((await h.notes()).length === 1 && /^Role play — the Doctor's lines by Claude/.test((await h.notes())[0]), 'D5. the Doctor role play, read from, was saved');
@@ -458,6 +516,169 @@ const lineIs = (text) => [(t) => { const e = document.querySelector('#answerBody
     assert(h.hung.length === 1 && again && tAgain - t2 > 8000 && tAgain - t2 < 14000, 'D7. a quick look that hangs: given up after nine seconds, asked again, and the Doctor card taken (' + (tAgain - t2) + ' ms; ' + h.hung.length + ' look never answered)');
     assert(h.errors.length === 0, 'D: no page errors' + (h.errors.length ? ': ' + h.errors.join(' | ') : ''));
     console.log('D looks:', h.looks.map((l) => l.scene + ':' + l.answer).join(', '));
+    await h.browser.close();
+  }
+
+  // ================= E. THE HEAD START AND FAST MODE =================
+  // The author, Dec 28: "The way it is right now is perfect! It would be only more ideal if we could make the switch
+  // between roles even way way faster while keeping the same effort as right now". Here the quick look takes 1.2 s
+  // (as on a phone) and the model 0.4 s to think a line through: the two run SIDE BY SIDE, and the line is on screen
+  // the moment the look says "another card". A head start for nothing is aborted unseen, metered, and pauses after
+  // two in a row; a line written for another role than the card's is never shown.
+  {
+    const LINES = { Patient: 'Hello doctor. They said I can go home today, but I still feel so weak.', Doctor: 'Good morning. I am Dr Lee — I hear you are going home today.',
+      Nurse: 'Hello, I am the clinic nurse. Shall we go through your new inhaler together?', Pharmacist: 'Good afternoon. These are your new tablets — have you taken anything like them before?',
+      Carer: 'Thank you for coming, nurse. My father has hardly eaten anything all week.' };
+    const h = await harness(port, 'card1', (role, words) => (/^\[The role play begins/.test(words) ? LINES[role] : 'I see.'));
+    const p = h.page;
+    const who = (re) => [(src) => new RegExp(src).test((document.querySelector('#answerBody .convo-who') || {}).textContent || ''), re];
+    assert(await h.until(...lineIs(LINES.Patient), 12000), 'E0. the Patient card: its role play is on');
+    await h.wait(() => h.main.length >= 1, 3000);
+    assert(h.heads.length === 0 && h.turns.length === 1 && h.turns[0].speed === 'fast' && !h.main[0].body.speed, 'E0. the first card of a session (nothing locked yet, so no head start): its first line asked for when it was recognised — in fast mode; its briefing at standard speed (' + h.turns.length + ' turn, speed "' + h.turns[0].speed + '")');
+    await p.waitForTimeout(1500);
+
+    // --- another card: the look takes 1.2 s, the line 0.4 s
+    h.lookDelay = 1200; h.headDelay = 400;
+    const t0 = Date.now();
+    await h.go('card2');
+    await h.wait(() => h.heads.some((x) => x.at >= t0 && x.back), 5000);   // the head start's line is back …
+    await p.waitForTimeout(200);
+    const mid = await h.panel();                                             // … and the look is still out
+    const flipped = await h.until(...who('^Doctor'), 6000);
+    const tFlip = Date.now();
+    const lineUp = await h.until(...lineIs(LINES.Doctor), 2000);
+    const tLine = Date.now();
+    const lk = h.looks.find((l) => l.at >= t0), hd = h.heads.find((x) => x.at >= t0);
+    assert(lk && hd && Math.abs(hd.at - lk.at) < 250 && hd.back < lk.back - 400, 'E1. the Doctor card: its first line and the quick look were asked for together (' + (lk && hd ? hd.at - lk.at : '?') + ' ms apart, ' + (hd ? hd.at - t0 : '?') + ' ms after the card appeared) — the line was back ' + (lk && hd ? lk.back - hd.back : '?') + ' ms BEFORE the look');
+    assert(/^Patient/.test(mid.who) && mid.line === LINES.Patient, 'E1. … and nothing of it was shown while the look was still out: the Patient\'s line stayed (' + mid.who + ')');
+    assert(flipped && lineUp && lk && tFlip - lk.back < 500 && tLine - lk.back < 500, 'E1. the look said "another card": the Doctor\'s panel ' + (lk ? tFlip - lk.back : '?') + ' ms and its first line ' + (lk ? tLine - lk.back : '?') + ' ms after that — the line did not start its 0.4 s of thinking then, it had it behind it');
+    assert(!h.turns.some((t) => t.role === 'Doctor'), 'E1. no second request for that line (' + h.turns.filter((t) => t.role === 'Doctor').length + ')');
+    assert(/card → line \d+\.\d s, head start/.test(await h.meta()), 'E1. the meta line: ' + await h.meta());
+    console.log('E1 timing: card in view → line on screen ' + (tLine - t0) + ' ms with a 1200-ms look and a 400-ms line (one after the other they alone would take 1600 ms)');
+    h.lookDelay = 0; h.headDelay = 0;
+    await h.speak('Thank you. When can I leave?', 100);   // the other party answers: the Doctor's second turn
+    await h.wait(() => h.turns.some((t) => t.role === 'Doctor'), 3000);
+    const dT = h.turns[h.turns.length - 1], dM = dT.body.messages;
+    assert(dT.role === 'Doctor' && dM.length === 5 && /^\[The role play begins\. Open the conversation with your first line as the Doctor/.test(dM[2].content) && dM[3].content === LINES.Doctor && /^Thank you\. When can I leave\?/.test(dM[4].content), 'E1. the line that came by the head start is the dialogue\'s first turn like any other — the cue by name, then the line (its "ROLE:" line taken off) — in the next request (' + dM.length + ' messages)');
+    assert(dT.speed === '' && /You are playing the Doctor in a spoken role-play practice/.test(dT.body.system[0].text), 'E1. … which names the role and runs at standard speed: fast mode is for the first line');
+    await p.waitForTimeout(2500);
+
+    // --- wrong guesses: the desk, another desk, something else passing through. Asked for, let go, nothing shown
+    const n1 = h.heads.length, turns1 = h.turns.length;
+    await h.go('desk');
+    await h.wait(() => h.looks.some((l) => l.scene === 'desk'), 5000);
+    await p.waitForTimeout(700);
+    let pn = await h.panel();
+    assert(h.heads.length === n1 + 1 && h.turns.length === turns1 && /^Doctor/.test(pn.who) && pn.line === 'I see.' && !pn.end, 'E2. the desk comes into view (a picture the watch does not know): a first line was asked for with the look — and let go when the look said "nothing": the Doctor\'s role play goes on untouched (' + (h.heads.length - n1) + ' head start, ' + (h.turns.length - turns1) + ' turns)');
+    await h.go('card2'); await p.waitForTimeout(1500);
+    await h.go('desk2');
+    await h.wait(() => h.looks.some((l) => l.scene === 'desk2'), 5000);
+    await p.waitForTimeout(700);
+    assert(h.heads.length === n1 + 2, 'E2. another desk seconds later: the same again (' + (h.heads.length - n1) + ' head starts for nothing so far)');
+    await h.go('card2'); await p.waitForTimeout(1500);
+    await h.go('page'); await p.waitForTimeout(1200); await h.go('card2');
+    await p.waitForTimeout(1800);
+    assert(h.heads.length === n1 + 3 && /^Doctor/.test((await h.panel()).who) && (await h.panel()).line === 'I see.', 'E2. something else passing through the view: the third in a row for nothing (' + (h.heads.length - n1) + ') — and none for the locked card coming back into view after it');
+    let dg = await h.diag();
+    assert(/head start on — 4 asked for, 1 taken over, 3 let go \(last: not a new card\) · pausing after 3 for nothing/.test(dg.diag) && /Doctor — card → line \d+\.\d s \(at rest \d+\.\d · recognised \d+\.\d · first word \d+\.\d\) · head start · fast mode/.test(dg.diag), 'E2. the diagnostics keep count, say that head starts are pausing, and what the last switch took: ' + (/role switch:[^\n]*\n[^\n]*/.exec(dg.diag) || [''])[0]);
+    assert(/fast mode for the first line after a card · last used /.test(dg.speed) && dg.mode === 'first' && dg.head === true, 'E2. Settings: fast mode for the first line and the head start are on by default (' + dg.speed + ')');
+
+    // --- three in a row for nothing: from then on none, until a card has been found again
+    await p.waitForTimeout(5000);
+    await h.go('page'); await p.waitForTimeout(1200); await h.go('card2');
+    await p.waitForTimeout(1800);
+    assert(h.heads.length === n1 + 3 && h.looks.filter((l) => l.scene === 'page').length === 2, 'E3. something else passing through again: looked at, but no line asked for — after three in a row for nothing head starts pause (' + (h.heads.length - n1 - 3) + ')');
+    const t3 = Date.now();
+    await h.go('card3');
+    assert(await h.until(...lineIs(LINES.Nurse), 8000), 'E3. a real card next — the Nurse\'s: its first line is on screen');
+    const nTurn = h.turns.find((t) => t.at >= t3 && t.role === 'Nurse');
+    assert(h.heads.length === n1 + 3 && nTurn && /^\[The role play begins\. Open the conversation with your first line as the Nurse/.test(nTurn.words) && nTurn.speed === 'fast', 'E3. … asked for the usual way, after the look, by name and in fast mode (' + (h.heads.length - n1 - 3) + ' head start)');
+    assert(/card → line \d+\.\d s(?! *, head start)/.test(await h.meta()) && /fast mode/.test(await h.meta()), 'E3. the meta line (no head start this time): ' + await h.meta());
+    dg = await h.diag();
+    assert(!/pausing after/.test(dg.diag), 'E3. a card was found: head starts are on again');
+    await p.waitForTimeout(2500);
+
+    // --- found one: head starts are on again. This one's reply names ANOTHER role than the card's
+    h.headRole = 'Nurse';
+    const t4 = Date.now();
+    await h.go('card4');
+    assert(await h.until(...lineIs(LINES.Pharmacist), 8000), 'E4. the Pharmacist\'s card: its first line is on screen');
+    const hd4 = h.heads.find((x) => x.at >= t4), pTurn = h.turns.find((t) => t.at >= t4 && t.role === 'Pharmacist');
+    assert(hd4 && pTurn && /^\[The role play begins\. Open the conversation with your first line as the Pharmacist/.test(pTurn.words), 'E4. a head start again (a card had been found) — but its reply named the Nurse, the look read Pharmacist: let go unseen, and the line asked for by name');
+    pn = await h.panel();
+    assert(/^Pharmacist/.test(pn.who) && pn.line === LINES.Pharmacist && !pn.text.includes('inhaler'), 'E4. the line written for another role never reached the screen');
+    assert(/head start let go \(it read the role as Nurse\)/.test(await h.meta()), 'E4. the meta line says so: ' + await h.meta());
+    h.headRole = '';
+
+    // --- another card while the Pharmacist's line is being read out — with head starts pausing (three for nothing
+    // first), so no line is asked for beside the look: it is fetched as soon as the look has said "another card",
+    // WHILE the reading goes on
+    await p.waitForTimeout(1500);
+    const n5 = h.heads.length;
+    const passBy = async (scene) => { const n = h.looks.length; await h.go(scene); await h.wait(() => h.looks.slice(n).some((l) => l.scene === scene), 14000); await p.waitForTimeout(500); await h.go('card4'); await p.waitForTimeout(1600); };   // (the watch meters its own looks: each is waited for)
+    let pausing = false;
+    for (const sc of ['desk', 'desk2', 'page', 'desk', 'desk2', 'page', 'desk', 'desk2']) { await passBy(sc); pausing = /pausing after 3 for nothing/.test((await h.diag()).diag); if (pausing) break; }   // (how many it takes depends on what is left in the meter)
+    assert(pausing && h.heads.length >= n5 + 3 && /^Pharmacist/.test((await h.panel()).who), 'E5. (other things passing through the view until three head starts in a row were for nothing: they pause; ' + (h.heads.length - n5) + ' asked for)');
+    await p.waitForTimeout(7000);                     // (the watch meters its own looks too: a moment for it to have one in hand again)
+    const pw = LINES.Pharmacist.split(' ');
+    await h.speak(LINES.Pharmacist, 150, 4);          // "Good afternoon. These are" … he is reading
+    const t5 = Date.now(), heads5 = h.heads.length;
+    await h.go('card5');
+    for (let i = 5; i <= 9; i++) { await p.waitForTimeout(400); await h.say(pw.slice(0, i).join(' '), false); }   // he reads on
+    const tLast5 = Date.now();
+    pn = await h.panel();
+    const lk5 = h.looks.find((l) => l.at >= t5), hd5 = h.heads.slice(heads5)[0];
+    assert(lk5 && lk5.answer === 'NEW' && /^Pharmacist/.test(pn.who) && /another card is in view — it takes over the moment you stop reading/.test(pn.note), 'E5. the Carer\'s card comes into view in the middle of the Pharmacist\'s line: seen, and it waits for the reading');
+    assert(hd5 && hd5.at >= lk5.back && hd5.at - lk5.back < 400 && hd5.at < tLast5 && /A first look read the role as "Carer"\. /.test(hd5.sys) && /a first look read it as: SETTING Home visit — first task: Tell the nurse that your father has not been eating/.test(hd5.sys), 'E5. its first line was asked for ' + (hd5 && lk5 ? hd5.at - lk5.back : '?') + ' ms after the look said "another card" — while he was still reading (' + (hd5 ? tLast5 - hd5.at : '?') + ' ms before his last word), with what the look read');
+    const back5 = await h.until(...who('^Carer'), 6000);
+    const tBack5 = Date.now();
+    const line5 = await h.until(...lineIs(LINES.Carer), 2000);
+    const tLine5 = Date.now();
+    assert(back5 && line5 && tLine5 - tBack5 < 400 && !h.turns.some((t) => t.role === 'Carer'), 'E5. he stops reading: the Carer\'s card takes over ' + (tBack5 - tLast5) + ' ms after his last word, and its first line is on screen with it (' + (tLine5 - tBack5) + ' ms) — fetched during the wait, no request left to make');
+    assert(/card → line 0\.\d s, fetched while the line before was read/.test(await h.meta()), 'E5. the meta line: ' + await h.meta());
+    assert(h.errors.length === 0, 'E: no page errors' + (h.errors.length ? ': ' + h.errors.join(' | ') : ''));
+    console.log('E looks:', h.looks.map((l) => l.scene + ':' + l.answer).join(', '), '· head starts:', h.heads.map((x) => x.scene).join(', '));
+    await h.browser.close();
+  }
+
+  // ================= F. FAST MODE TURNED DOWN: the same request again at once, at standard speed =================
+  for (const status of [429, 400]) {
+    const LINE = 'Hello doctor. They said I can go home today, but I still feel so weak.', DLINE = 'Good morning. I am Dr Lee — I hear you are going home today.';
+    const h = await harness(port, 'card1', (role, words) => (/^\[The role play begins/.test(words) ? (role === 'Doctor' ? DLINE : LINE) : 'I see.'));
+    h.fastRefuse = { status, n: 1, retry: 0 };
+    const p = h.page;
+    assert(await h.until(...lineIs(LINE), 12000), 'F' + status + '. the first line is on screen all the same');
+    assert(h.refused.length === 1 && h.turns.length === 1 && h.turns[0].speed === '' && h.turns[0].body.model === 'claude-fable-5-2' && h.turns[0].body.output_config.effort === 'high', 'F' + status + '. asked for in fast mode and turned down (HTTP ' + status + '): asked for again AT ONCE at standard speed — the same model, the same effort (' + h.refused.length + ' refusal, then speed "' + (h.turns[0] || {}).speed + '", ' + (h.turns[0] && h.refused[0] ? h.turns[0].at - h.refused[0].at : '?') + ' ms later)');
+    const bn = await h.banner();
+    assert(status === 429 ? bn === '' : /Fast mode is not available for Claude Fable 5\.2 with this key \(HTTP 400/.test(bn) && /standard speed/.test(bn) && !/turned the request down/.test(bn), 'F' + status + (status === 429 ? '. a limit that passes: no banner over the role play (Settings says it)' : '. a refusal that lasts for this open: a note says so — and the model was not stepped back from: ' + bn));
+    const dg = await h.diag();
+    assert(status === 429 ? /resting until .* \(HTTP 429/.test(dg.speed) : /not available for Claude Fable 5\.2 with this key \(HTTP 400/.test(dg.speed), 'F' + status + '. Settings: ' + dg.speed);
+    assert(/^model: claude-fable-5-2 /.test(dg.diag), 'F' + status + '. the model in force is still Fable 5.2');
+    await p.waitForTimeout(1200);
+    const t1 = Date.now();
+    await h.go('card2');
+    assert(await h.until(...lineIs(DLINE), 8000), 'F' + status + '. another card a moment later: its line comes');
+    const hd = h.heads.find((x) => x.at >= t1);
+    assert(hd && hd.speed === '' && h.refused.length === 1, 'F' + status + '. … by a head start at standard speed: fast mode rests, it is not asked for again meanwhile (' + (hd ? '"' + hd.speed + '"' : 'no head start') + ', ' + h.refused.length + ' refusal)');
+    assert(h.errors.length === 0, 'F' + status + ': no page errors' + (h.errors.length ? ': ' + h.errors.join(' | ') : ''));
+    await h.browser.close();
+  }
+
+  // ================= G. BOTH SWITCHED OFF: everything as before =================
+  {
+    const LINE = 'Hello doctor. They said I can go home today, but I still feel so weak.', DLINE = 'Good morning. I am Dr Lee — I hear you are going home today.';
+    const h = await harness(port, 'card1', (role, words) => (/^\[The role play begins/.test(words) ? (role === 'Doctor' ? DLINE : LINE) : 'I see.'), { convoHead: false, convoSpeed: 'off' });
+    const p = h.page;
+    assert(await h.until(...lineIs(LINE), 12000), 'G. the Patient card: its role play is on');
+    await p.waitForTimeout(1500);
+    const t0 = Date.now();
+    await h.go('card2');
+    assert(await h.until(...lineIs(DLINE), 8000), 'G. the Doctor card: its first line');
+    const dTurn = h.turns.find((t) => t.at >= t0 && t.role === 'Doctor'), lk = h.looks.find((l) => l.at >= t0);
+    assert(h.heads.length === 0 && dTurn && lk && dTurn.at >= lk.back && !dTurn.speed && !h.turns[0].speed && /a first look read it as: SETTING Medical ward in a hospital — first task: Advise the patient about going home/.test(dTurn.body.system[0].text), 'G. head start off, fast mode off: the line is asked for after the look, by name, at standard speed — as in the build before (' + h.heads.length + ' head starts, speed "' + (dTurn ? dTurn.speed : '?') + '")');
+    const dg = await h.diag();
+    assert(/fast mode off — every line at standard speed and price · head start off/.test(dg.speed) && dg.mode === 'off' && dg.head === false, 'G. Settings: ' + dg.speed);
+    assert(h.errors.length === 0, 'G: no page errors' + (h.errors.length ? ': ' + h.errors.join(' | ') : ''));
     await h.browser.close();
   }
 

@@ -176,8 +176,11 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     **The effort** is `EFFORT`, or the deepest one the model lists below it when its `capabilities.effort` does not
     list `EFFORT` (`deepestEffort`, `effortFor`); `max_tokens` is capped by the model's own `max_tokens` when the
     list gives one (`modelCap`). **One door** (`claudeFetch(body, signal, deep)`): the answer (`send`, deep except a
-    role card's briefing), the role play's turns, the storyline routing call and the digest all go through it —
-    it puts the model in force (and with `deep` the effort in force) into the body, and on a 400/403/404 asks
+    role card's briefing), the role play's lines (turns and head starts, both through `lineRun`: 13d), the storyline
+    routing call and the digest all go through it — it puts the model in force (and with `deep` the effort in
+    force) into the body; a request sent in FAST MODE (`body.speed`, 13d) that is turned down goes again at once at
+    standard speed, before the model is called into question and without counting as a try of it; and on a
+    400/403/404 it asks
     `modelRefused`: a 404 / `not_found_error` (unknown to this key, whatever it did before) or a 400/403 from a
     model that has never answered (`S.modelOk`, set by `modelWorked` on the first 200) and whose message is not the
     account's trouble (credit, billing, balance, quota, usage limit) puts the model in `modelNo` for this open,
@@ -240,7 +243,8 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     lines follow, one at a time.* It is locked like any role lock and runs at its own `BRIEF_EFFORT` = `low`
     (streamed, no storyline routing call before it) — it is read off the card — whatever the role play's lines run
     at, and goes onto the wire `BRIEF_AFTER_MS` 400 ms after the first line was asked for (the line, one picture,
-    first; the briefing, several pictures heavy, after it: on a slow connection the two uploads do not share it).
+    first; the briefing, several pictures heavy, after it: on a slow connection the two uploads do not share it — a
+    first line asked for ahead of the look, 13d, has had that lead already).
     **It STARTS BY ITSELF, AND WHEN THE CARD IS RECOGNISED** — nothing to say, nothing to tap, and no waiting for the
     briefing (the author, Dec 26 evening: the switch between roles "way way way way 1000% better"): `snapProceed`
     calls `startConvo()` in the same moment as `send(frame)` asks for the briefing (`roleLock.played` keeps a
@@ -258,8 +262,10 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     The opening line is asked for with `START_CUE(role)` ("[The role play begins. Open the
     conversation with your first line as the <role> …]"); the clock (`convo.startedAt`, `convoBegin`) starts with the
     first words heard, not with the card, so preparing costs no time. "I'm ready" (plain `READY_RE`, or "Lens, I'm
-    ready") starts ANOTHER go at a card whose role play is over; said from habit while one is on and nothing else
-    was said yet, it is nobody's turn.
+    ready") starts ANOTHER go at a card whose role play is over — with a FRESH first line (`startConvo(true)`: no
+    remembered line, no head start); said from habit while one is on and nothing else was said yet, it is nobody's
+    turn. (How the first line of an automatic start is come by — remembered, taken over from a head start, or
+    asked for now, in fast mode — is 13d.)
     **The lines are there to be read out, and a line STAYS until it has been read to its end.** Claude writes the
     lines of the card's role (`convoRules(c)`: in character, 1–3 sentences a turn, asks for information, raises two
     or three of the card's worries one at a time, works through the tasks, never feedback, never narration; told that
@@ -325,7 +331,7 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     the next tick, a little later each time, three failures and they are let go — `convoTick` no longer re-sends
     failed words five times a second). The Settings hint says plainly a reply cannot arrive before the model
     produced it and that high takes noticeably longer than low; the status line shows "the first line is coming ·
-    3 s" / "replying · 4 s" while a line is being thought through. All through `claudeFetch`;
+    3 s" / "replying · 4 s" while a line is being thought through. All through `lineRun` → `claudeFetch` (13d);
     messages = the card photo (cache-marked) + a standing "I am the <role>" + the dialogue + the words heard with a
     bracketed clock note (`convoMessages`: "[Elapsed m:ss of about N minutes.]", "nearly up" from N−1 min, "final
     exchange … end with [End of role play]" from N min, N = `S.convoMinutes`, default 5).
@@ -353,8 +359,9 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     `endConvo('finished')`); N+1.5 min; "Lens, next", "Lens, end the role play", a spoken "Lens, …" question, the
     Answers button, Stop or Listen stop end it at once. `endConvo`: once somebody spoke, the dialogue is saved into
     the storyline as a visual note `rp_…` ("Role play — the Patient's lines by Claude; heard: the doctor or nurse ·
-    m:ss", then "Heard (the doctor or nurse): … / Patient: …" — no clock notes, no cues, no line that was never
-    said); the card's lock STAYS, so the same card in view changes nothing, "I'm ready" starts another go and a
+    m:ss · card → line 3.2 s (at rest 0.4 · recognised 1.7 · first word 3.0) · head start · fast mode" — what the
+    switch into it took, `switchText`, so the phone's real timings can be read from the storyline on Drive — then
+    "Heard (the doctor or nurse): … / Patient: …" — no clock notes, no cues, no line that was never said); the card's lock STAYS, so the same card in view changes nothing, "I'm ready" starts another go and a
     different card brings its own. The status line reads `convoStatus()` ("Role play m:ss · Patient · reading 9/15 —
     the line stays | the next line waits until this one is read | the first line is coming · 3 s | replying · 4 s |
     listening | ready — it has started by itself" and then the camera's part — the author asked "is it still
@@ -364,7 +371,8 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     `.convo-who` (the role and the clock, ticking) /
     `.convo-you` ("Heard: …") / `.convo-line` (30 px, the words as `.w` spans, the reply as it streams) /
     `.convo-note` / `.convo-end` / `.convo-brief` (the card's briefing below, in small print, each label on its own
-    line, its cue left out); the meta line the turn, the first word's delay, the effort and how the card was
+    line, its cue left out); the meta line the turn, the first word's delay, the effort (", fast mode" when the
+    line last asked for ran in it), what the switch took ("card → line 3.2 s, head start") and how the card was
     recognised (`frame.roleLook`). `test/readalong.test.js` fixes the read-along (which words read the line, in
     every mode; reflected words; short lines; 400 readings through a noisy engine; the other party's answers never
     taken for a reading; the line's states), `test/convo.test.js` the rules, counterparts, messages, clock, cues,
@@ -445,7 +453,120 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
     Patient's, not the Doctor's); something else in view for a second changes nothing, staying 2.5 s it is
     answered; a quick look that hangs is given up after 9 s and asked again. (Timings with a stand-in for Claude
     that answers at once: on the phone the quick look's own second or so, and at high effort the model's thinking
-    before the first line, come on top — neither could be measured here without the author's key.)
+    before the first line, come on top — neither could be measured here without the author's key. Since Dec 28
+    the two no longer add up — 13d — and every switch is timed on the phone itself.)
+13d. **The switch between roles, faster at the SAME effort** (the author, Dec 28, of the build with 13c: "The way it
+    is right now is perfect! It would be only more ideal if we could make the switch between roles even way way
+    faster while keeping the same effort as right now - is that possible?"). What stood between another card and
+    its first line: the watch finding the picture at rest (≈ 0.4 s), the capture, the quick look (a second or so on
+    the phone), and THEN the model thinking the line through at high. Nothing here touches the effort: the model,
+    `convoEffortNow()`, `convoRules`, `CONVO_TOKENS` are as they were, for every line.
+    * **The head start** (`S.convoHead`, default on — a checkbox in Settings; `headStart` { frame, f, at, card }):
+      under a role lock, a picture the watch does not know that has come to rest (`frame.novel` = `!cw.match` at
+      the watch's look — also a card of the SAME layout as the locked one, which differs from it in a few cells
+      only; not the watch's second look at a "nothing to read" picture) is, more often than not, the next card. So
+      `snapGo` asks for its FIRST LINE in the same moment as the quick look (`headStartDue` → `headStartGo(frame,
+      null, 'look')`, first on the wire) by a request that names no role: `headRules(card)` = "WHICH ROLE. … YOU
+      play that role: the one the card is written for … The FIRST line of this reply is exactly "ROLE: " plus that
+      role … If the photo shows no role-play card at all, reply with the single line "ROLE: none"" + the turn's
+      own `convoRules` with "the character" for the role; `headMessages` = the card's photo and the opening cue
+      asking for the ROLE line first (nothing cache-marked: no later request shares its opening); the role play's
+      own effort and allowance; fast mode as for any first line. The look then decides as it always did
+      (`decideRole` is untouched by it), and `headStartAfter(frame)` settles the head start right after: **a new
+      card** → `startConvo` has taken the request over as the role play's first line (`headStartTake`: `f.c = c`,
+      `c.inFlight = f`, `f.userText = START_CUE(role)` — it joins the dialogue as the cue by name and the line,
+      like any first turn), its thinking a look's length ahead; **anything else** (the same card moved, a desk, a
+      question) → aborted (`headStartDrop`). NOTHING of it is shown before the look has said "a new card". The
+      reply's ROLE line is taken off as it streams (`headText`: `f.head` { raw, read, ok, role, skip, why }; bold,
+      a blank line before it, a full stop are tolerated; a first line of 80 characters with no break is no ROLE
+      line) and laid against the role the look read (`roleAgrees`: the same words, case / articles / a qualifier
+      aside — "Junior Doctor" is a Doctor, a GP is a doctor — and the same LAST word: "Patient" is not "Patient's
+      mother"): a line written for another role, or with no ROLE line, never reaches the screen — the request is
+      let go and the line asked for the usual way, by name (`headRoleOk` when the ROLE line arrives after the
+      take-over, `headStartTake` when before; the meta line says "head start let go (it read the role as Nurse)").
+      **A card that WAITS for a line being read out** (`convo.switchTo`) has its first line fetched DURING the
+      wait (`decideRole` → `headStartGo(frame, r.card, 'wait')`, the rules then carrying what the look read: "A
+      first look read the role as "Doctor"" and the setting and first task): it is on screen the moment the
+      reading stops ("fetched while the line before was read"); a waiting decision that is dropped, or a role play
+      that ends while one waits, takes its head start with it. **Metered** (`headBudget`, `headBudgetTake` /
+      `headBudgetSaw`, pure): `HS_BUCKET` 3 in hand, one more every `HS_REFILL` 15 s, and one that was USED goes
+      back in (cards shown one after the other all get theirs); after `HS_MISSES` 3 in a row
+      for nothing (a phone being moved about, a card being scrolled) none until a look has found a new card again
+      — with or without a head start — or `HS_REARM` 90 s have passed; a head start for nothing costs the picture
+      read once by the model, a few cents. **Not** for the locked card itself back in view as it was photographed
+      (`fineLike`, `OPENER_LIKE` 0.6 % of the fine cells — something else had passed in front of it), not for a
+      picture whose card's first line is remembered (`openerLike`), not in Answers only, not under "Lens, hold",
+      not when switched off. Backstops: `headStartSweep` (from the watch's tick) lets go one that nothing took or
+      dropped within `HS_MAX_MS` 15 s; Stop and Start drop it; a head start whose own request failed is simply
+      not taken (`f.failed`; if its thinking used up the allowance the usual request gets twice as much).
+    * **Fast mode** (Anthropic, Nov 9 2026: `speed: "fast"` on Claude Fable 5.2 in the Messages API, no beta header;
+      the same model with a faster inference configuration, "no change to intelligence or capabilities", up to
+      2.5× the output tokens per second — the thinking before a line is output — at twice the token prices, $16 /
+      $80 per million; it does not shorten the time to the first token of all). `S.convoSpeed`: **`'first'`** (the
+      default: the FIRST line of a role play — `first` in `convoRequest`, and every head start), `'all'` (every
+      line), `'off'`; a select in Settings; `fastWanted(first)`; `body.speed = 'fast'` is set at those two places
+      only and never on the briefing, the usual answers or the quick looks. Fast mode has rate limits of its own
+      and is not offered for every model or account, so **a fast request that is turned down** (`FAST_STATUS`
+      400/403/404/429/529) **goes again AT ONCE at standard speed** inside `claudeFetch` (`delete body.speed`,
+      not a try of the model, and BEFORE `modelRefused` is asked: a refusal of fast mode never steps back from
+      Fable 5.2); only when that request then gets through does fast mode rest for the model (`fastDown` →
+      `fastNo[model]` { until, why, at }, `fastOpen`, `fastRest`: a limit — 429/529 — for what `retry-after` says,
+      else `FAST_REST_MS` a minute, 5 s – 5 min; a refusal until the page is opened again). A passing limit is
+      said in Settings and the diagnostics only (no banner over the role play: the line came); a refusal that
+      lasts for the open gets one note ("Fast mode is not available for Claude Fable 5.2 with this key (…) — the
+      role play's lines run at standard speed. It is tried again the next time the page opens."). After the call `body.speed` says
+      whether the attempt that got through was sent fast; the reply's own `usage.speed` has the last word
+      (`f.fast`), and a line that ran fast is costed at `FAST_PRICE` 2 × the table's prices, input and output
+      (`lineRun`). Requests at different speeds share no prompt cache: with `'first'` the second turn writes the
+      role play's cache anew (a few thousand tokens, once per role play). The API version header stays
+      `2023-06-01` (optional inputs are added under every version; `2026-10-21` only removes `temperature` and the
+      like, which the page never sent). `speedNote()` / `speedLine()` → `#speedNow` in Settings ("fast mode for the
+      first line after a card · last used 8:03 AM (Claude Fable 5.2) · head start on", "… resting until 8:04 AM
+      (HTTP 429 …) — standard speed meanwhile", "… not available for Claude Fable 5.2 with this key (…), tried
+      again on the next open") and the diagnostics.
+    * **A card's first line, remembered** (`openers`, ≤ `OPENERS_MAX` 8, the session's; `openerKeep` from
+      `convoSettle` for a first line that is whole; `openerFor(list, card, effort, model)` — `sameCard`, and only
+      for the model and effort in force now): a card that comes back into view — the patient's card again after
+      the doctor's — opens with the line it opened with before, AT ONCE: no request, no head start (`startConvo`:
+      the cue and the line go into `history`, `turns` 1, the line `settled`; the meta line says "from memory").
+      "I'm ready" asks for a fresh line all the same, which then takes the remembered one's place.
+    * **One request code for every line** (`lineRun(f, body)` — `convoRequest` builds a turn's request and hands it
+      over; `headStartGo` a head start's): the words collect in `f` and, once `f` belongs to a role play (`f.c`:
+      from the start for a turn, from the take-over for a head start), go onto the screen (`lineIn`) and join the
+      dialogue (`lineEnd`); `lineFirst` notes the first word; `lineFail` is the failed turn as before (asked
+      again, the allowance doubled when the thinking used it up). `mine()` = the role play's request in flight, or
+      a head start nobody has let go (`f.gone`).
+    * **Timed, on the phone** (so the real numbers can be read without the author's key in hand): `frame.snapAt`,
+      `frame.capMs` (what the capture took), `frame.movedAt` (the watch saw the picture lose its rest:
+      `cw.unrestSince`), `frame.lookAt` / `frame.lookBack`, `frame.waitedUntil` (a card that waited for a reading:
+      timed from the take-over); `convo.t` { t0, rest, cap, back, open, asked, first, shown, head, fast, role };
+      `switchDone(c)` when the first line goes up (`convoShow`, or a remembered line) → `switchLog` (the last 6);
+      `switchText(t, who)`: "Doctor — card → line 3.2 s (at rest 0.4 · recognised 1.7 · first word 3.0) · head
+      start · fast mode" — in the meta line (short form), in the saved role play's first line (so it reaches the
+      Drive `.txt`), and in Settings → diagnostics ("role switch: fast mode … · head start on — 4 asked for, 2
+      taken over, 2 let go (last: not a new card) · 2 first lines remembered", then the last four switches with
+      "capture 180 ms"). **When a switch still drags on his phone, that line says which part it was.**
+    What could NOT be measured here (no key): how long Fable 5.2 thinks about a first line at high, at standard
+    speed and in fast mode; the quick look's real duration; whether the author's account has fast mode in its
+    tier (if not, the first fast request is turned down once, the note says so, and everything runs at standard
+    speed). With the test stand-in — a 1.2 s look and a 0.4 s line — the line is on screen ~50 ms after the look's
+    verdict instead of 0.4 s after it (`role-play.e2e.js` E1). `test/head.test.js` (64 checks: which lines ask for
+    fast mode, its rests, its price; the meter; `roleAgrees` both ways; the head start's rules and message; its
+    reply read as it streams — whole, in pieces, bold, "ROLE: none", no ROLE line; remembered lines; `switchText`;
+    and the page's wiring: the speed set at two places only, the retry at standard speed before the model is
+    questioned, the cost by `usage.speed`, the head start beside the look and settled after it, on screen only
+    through `startConvo`) and `test/role-play.e2e.js` parts D–G: D3 the head start beside the look for a card of
+    the same layout (one request, no role named, high, fast, the briefing 400 ms after it, not fast), D5 a card
+    back in view opening from memory with no request; E1 a 1.2 s look and a 0.4 s line side by side, nothing
+    shown while the look is out, the line up with the verdict, the next turn's dialogue (the cue by name, the
+    line), standard speed after the first line; E2/E3 head starts for nothing (a desk, another desk, something
+    passing through) let go unseen, none for the locked card coming back, three in a row for nothing → pausing
+    (the diagnostics say so) → the next thing passing through not asked for → the next real card asked for the
+    usual way → on again; E4 a reply naming another role never shown; E5 a card waiting for a reading while head
+    starts pause: its line fetched after the look, during the wait, on screen with the take-over; F a fast request
+    turned down with 429 and with 400: again at once at standard speed, the same model and effort, Settings says
+    so (a note only for the refusal that lasts), the model not stepped back from, fast mode not asked for again
+    meanwhile; G both switched off: the line after the look, by name, at standard speed.
 14. **The screen in the frame, whatever the angle** (the author's spec: "regardless of how acute the angle … it should
     always read the entire screen"). Every capture (`captureFrame`) finds the bright rectangle of the laptop screen
     (or page) in a 192-px grey copy of the sensor frame — `screenQuad`: Otsu's split between the room and the screen,
@@ -771,7 +892,12 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
   `claudeFetch`, the quick looks through `quickLook`) and `node test/watch.test.js` (the card watch: the fine
   fingerprint, another card of the same layout seen where the coarse comparison sees one picture, a known picture
   at rest never looked at, a new one looked at within half a second of resting, re-looks, spacing and metering,
-  what the tick is told, the same card read twice, a remembered briefing that must be this card's); `node
+  what the tick is told, the same card read twice, a remembered briefing that must be this card's) and `node
+  test/head.test.js` (the switch between roles, faster at the same effort: which lines ask for fast mode and how
+  long it rests when turned down, the head start's meter, the role its reply names against the role the look
+  read, its rules, its reply read as it streams, a card's first line remembered, a switch timed in a line, and the
+  page's wiring — the speed at two places only, a fast request turned down sent again at standard speed before
+  the model is questioned, the head start beside the look and on screen only through `startConvo`); `node
   test/convo.test.js` also fixes the role play's settings (high by default, the one-time move from the stored
   `low`) and its allowance of tokens; `node test/verdict.test.js` also fixes which
   replies are NO answer (a blur-describing title) and which are (an option about blurred vision).
@@ -789,7 +915,10 @@ the baseline: `git fetch origin baseline && git diff origin/baseline -- index.ht
   cards of one layout: no look at rest, the other card looked at within half a second in one quick look, the new
   role on screen as soon as it is recognised, first line and briefing asked for together at high and low effort,
   the line up before the briefing, a card in mid-line waiting only while words keep coming, something else taken
-  only when it stays, a hanging look given up),
+  only when it stays, a hanging look given up; the head start — the first line asked for beside a 1.2-second look
+  and on screen with its verdict, head starts for nothing let go unseen and metered, a reply for another role
+  never shown, a waiting card's line fetched during the wait, a card back in view opening from memory; fast mode
+  turned down with 429 and with 400 — the same request again at once at standard speed; and both switched off),
   `node test/screen.e2e.js` (a 2560×1440 canvas camera with a zoom range and an ultra-wide device: the desk as it
   is, a small screen zoomed in on live — step by step within seconds, the readout and the outline — an angled screen
   straightened with two tiles, a cut-off screen and the wide lens, a stuck lens, a role card locked and a zoom move
